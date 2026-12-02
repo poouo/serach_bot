@@ -20,7 +20,7 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 3
+SCHEMA_VERSION = 4
 
 SCHEMA_STATEMENTS: list[str] = [
     """
@@ -73,6 +73,7 @@ SCHEMA_STATEMENTS: list[str] = [
         media_type TEXT,
         media_url TEXT,
         thumb_url TEXT,
+        duration_seconds INTEGER,
         link_url TEXT,
         link_title TEXT,
         link_description TEXT,
@@ -92,6 +93,7 @@ SCHEMA_STATEMENTS: list[str] = [
         UNIQUE(channel_id, msg_id)
     )
     """,
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS duration_seconds INTEGER",
     "CREATE INDEX IF NOT EXISTS idx_messages_channel_date ON messages (channel_id, posted_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_messages_date_desc ON messages (posted_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_messages_channel_msg ON messages (channel_id, msg_id)",

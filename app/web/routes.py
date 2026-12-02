@@ -40,7 +40,16 @@ GROUP_DEFS = [
         "data",
         "索引与数据",
         "频道发现、消息保留和全局屏蔽词。屏蔽词会同时影响 Bot 与 Web 搜索。",
-        ["discovery_enabled", "retention_days", "analytics_enabled", "global_exclude_words"],
+        [
+            "discovery_enabled",
+            "discovery_auto_approve",
+            "discovery_min_mentions",
+            "discovery_min_subscribers",
+            "discovery_daily_limit",
+            "retention_days",
+            "analytics_enabled",
+            "global_exclude_words",
+        ],
     ),
     (
         "bot",

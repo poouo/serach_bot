@@ -46,6 +46,20 @@ logger = logging.getLogger("tgsearch.bot")
 
 MAX_MESSAGE_LENGTH = 3900
 MAX_SEARCH_ENTRY_SNIPPET = 180
+COMPACT_SNIPPET_LENGTH = 140
+
+MEDIA_ICONS = {
+    "photo": "🖼",
+    "video": "🎬",
+    "document": "📄",
+    "audio": "🎧",
+    "voice": "🎙",
+    "poll": "📊",
+    "link": "🔗",
+    "sticker": "🧩",
+    "location": "📍",
+    "contact": "👤",
+}
 MAX_SAVED_ALERTS = 10
 INLINE_PAGE_SIZE = 20
 MAX_INLINE_RESULTS = 20
@@ -121,6 +135,71 @@ def _telegram_snippet(value: Any) -> str:
     return str(value or "").replace("<mark>", "<b>").replace("</mark>", "</b>")
 
 
+def _compact_snippet(value: Any, max_chars: int = COMPACT_SNIPPET_LENGTH) -> str:
+    """Trim a snippet to a small visible length without breaking Telegram HTML."""
+    text = _telegram_snippet(value)
+    if not text:
+        return ""
+    tokens = re.split(r"(<[^>]+>|&[a-zA-Z#0-9]+;)", text)
+    output: list[str] = []
+    visible = 0
+    open_bold = 0
+    truncated = False
+    for token in tokens:
+        if not token:
+            continue
+        if token.startswith("<"):
+            output.append(token)
+            if token == "<b>":
+                open_bold += 1
+            elif token == "</b>":
+                open_bold = max(0, open_bold - 1)
+            continue
+        if token.startswith("&") and token.endswith(";"):
+            if visible >= max_chars:
+                truncated = True
+                break
+            output.append(token)
+            visible += 1
+            continue
+        remaining = max_chars - visible
+        if len(token) > remaining:
+            output.append(token[:remaining])
+            visible = max_chars
+            truncated = True
+            break
+        output.append(token)
+        visible += len(token)
+    if truncated:
+        output.append("…")
+        output.extend("</b>" for _ in range(open_bold))
+    return "".join(output)
+
+
+def _format_duration(seconds: Any) -> str:
+    try:
+        total = max(0, int(seconds))
+    except (TypeError, ValueError):
+        return ""
+    hours, remainder = divmod(total, 3600)
+    minutes, secs = divmod(remainder, 60)
+    if hours:
+        return "%d:%02d:%02d" % (hours, minutes, secs)
+    return "%d:%02d" % (minutes, secs)
+
+
+def _media_meta(item: dict[str, Any]) -> str:
+    media = str(item.get("media_type") or "").lower()
+    parts: list[str] = []
+    icon = MEDIA_ICONS.get(media)
+    if icon:
+        parts.append(icon)
+    duration = _format_duration(item.get("duration_seconds"))
+    if duration:
+        parts.append(duration)
+    return " ".join(parts)
+
+
 def _message_text_content(lang: str, item: dict[str, Any], display_tz: str) -> str:
     title = _escape(item.get("channel_title") or item.get("channel_username") or "")
     date = format_posted_date(item.get("posted_at"), display_tz)
@@ -144,7 +223,7 @@ def format_search_message(
     *,
     display_tz: str = "Asia/Shanghai",
 ) -> str:
-    """Render a SearchService result dict as one safe HTML message."""
+    """Render a compact SearchService result dict as safe Telegram HTML."""
     language = normalize_lang(lang)
     query = _escape(result.get("query") or "")
     items = list(result.get("items") or [])
@@ -156,26 +235,27 @@ def format_search_message(
     header = t(language, "search_header", query=query, total=total, page=page, pages=pages)
     entries: list[str] = []
     for index, item in enumerate(items, start=1):
-        title = _escape(item.get("channel_title") or item.get("channel_username") or "")
         username = str(item.get("channel_username") or "").strip()
+        title = str(item.get("channel_title") or "").strip()
         date = format_posted_date(item.get("posted_at"), display_tz)
-        parts: list[str] = []
-        if title:
-            parts.append("<b>" + title + "</b>")
-        if username:
-            parts.append("@" + _escape(username))
-        if date:
-            parts.append(date)
-        meta = " · ".join(parts)
-        snippet = _telegram_snippet(item.get("snippet_html"))
+        if len(date) == 10:
+            date = date[5:]
+        media_meta = _media_meta(item)
+        url = str(item.get("url") or "")
+        channel_label = ("@" + username) if username else title
+        channel_html = _escape(channel_label)
+        if url:
+            prefix = str(index) + '. <a href="' + _escape(url, quote=True) + '">' + channel_html + "</a>"
+        else:
+            prefix = str(index) + ". " + channel_html
+        meta_parts = [part for part in (date, media_meta) if part]
+        if meta_parts:
+            prefix += " · " + " · ".join(meta_parts)
+        snippet = _compact_snippet(item.get("snippet_html"))
         if not snippet:
             raw = WHITESPACE_RE.sub(" ", str(item.get("text") or "")).strip()
-            snippet = _escape(truncate(raw, MAX_SEARCH_ENTRY_SNIPPET)) if raw else t(language, "no_text")
-        lines = [(str(index) + ". " + meta).strip(), snippet]
-        url = str(item.get("url") or "")
-        if url:
-            lines.append('<a href="' + _escape(url, quote=True) + '">' + t(language, "open_message") + "</a>")
-        entries.append("\n".join(line for line in lines if line))
+            snippet = _escape(truncate(raw, COMPACT_SNIPPET_LENGTH)) if raw else t(language, "no_text")
+        entries.append(prefix + "\n" + snippet)
     body = header + "\n\n" + "\n\n".join(entries)
     if len(body) <= MAX_MESSAGE_LENGTH:
         return body
@@ -308,6 +388,7 @@ async def _run_search(
     page: int,
     *,
     notify: NotifyCallback,
+    media: str = "",
 ) -> tuple[str, InlineKeyboardMarkup] | None:
     lang = _lang(user)
     query = str(query or "").strip()
@@ -331,6 +412,7 @@ async def _run_search(
             page=page,
             per_page=per_page,
             hide_nsfw=hide_nsfw,
+            media=media or None,
             user_id=telegram_id or None,
         )
     except BlockedSearchError:
@@ -356,6 +438,7 @@ async def _run_search(
                 page=current_page,
                 per_page=per_page,
                 hide_nsfw=hide_nsfw,
+                media=media or None,
                 user_id=telegram_id or None,
             )
         except Exception:
@@ -364,20 +447,33 @@ async def _run_search(
             return None
         result["page"] = current_page
         pages = max(1, int(result.get("pages") or 1))
-    token = bot.pagination.put(query, page=current_page, per_page=per_page, hide_nsfw=hide_nsfw)
+    token = bot.pagination.put(
+        query,
+        page=current_page,
+        per_page=per_page,
+        hide_nsfw=hide_nsfw,
+        media=media,
+    )
     text = format_search_message(lang, result, display_tz=bot.settings.display_tz)
     browser_url = build_browser_url(getattr(bot.settings, "base_url", ""), query)
-    markup = keyboards.search_keyboard(lang, token, current_page, pages, browser_url or None)
+    markup = keyboards.search_keyboard(lang, token, current_page, pages, browser_url or None, media)
     return text, markup
 
 
-async def _search_command(bot: "BotService", update: Update, user: dict[str, Any], query: str, page: int = 1) -> None:
+async def _search_command(
+    bot: "BotService",
+    update: Update,
+    user: dict[str, Any],
+    query: str,
+    page: int = 1,
+    media: str = "",
+) -> None:
     lang = _lang(user)
 
     async def notify(key: str, **kwargs: Any) -> None:
         await _reply(update, t(lang, key, **kwargs))
 
-    payload = await _run_search(bot, user, query, page, notify=notify)
+    payload = await _run_search(bot, user, query, page, notify=notify, media=media)
     if payload is None:
         return
     text, markup = payload
@@ -390,6 +486,7 @@ async def _search_callback(
     user: dict[str, Any],
     query: str,
     page: int,
+    media: str = "",
 ) -> None:
     lang = _lang(user)
     query_obj = update.callback_query
@@ -400,7 +497,7 @@ async def _search_callback(
         answered = True
         await _answer(query_obj, t(lang, key, **kwargs), show_alert=True)
 
-    payload = await _run_search(bot, user, query, page, notify=notify)
+    payload = await _run_search(bot, user, query, page, notify=notify, media=media)
     if payload is None:
         if not answered:
             await _answer(query_obj)
@@ -725,7 +822,39 @@ async def _handle_page_callback(bot: "BotService", update: Update, user: dict[st
         except TelegramError:
             pass
         return
-    await _search_callback(bot, update, user, str(meta.get("query") or ""), page)
+    await _search_callback(
+        bot,
+        update,
+        user,
+        str(meta.get("query") or ""),
+        page,
+        str(meta.get("media") or ""),
+    )
+
+
+async def _handle_media_callback(bot: "BotService", update: Update, user: dict[str, Any], args: list[str]) -> None:
+    query_obj = update.callback_query
+    lang = _lang(user)
+    token = args[0] if args else ""
+    media = args[1].lower() if len(args) > 1 else "all"
+    if media not in {"all", "text", "photo", "video"}:
+        media = "all"
+    meta = bot.pagination.get(token)
+    if meta is None:
+        await _answer(query_obj, t(lang, "expired"), show_alert=True)
+        try:
+            await query_obj.edit_message_reply_markup(reply_markup=None)
+        except TelegramError:
+            pass
+        return
+    await _search_callback(
+        bot,
+        update,
+        user,
+        str(meta.get("query") or ""),
+        1,
+        "" if media == "all" else media,
+    )
 
 
 async def _handle_settings_callback(
@@ -841,6 +970,8 @@ async def _on_callback(bot: "BotService", update: Update, context) -> None:
     prefix, args = keyboards.parse_callback(query_obj.data)
     if prefix == keyboards.PREFIX_PAGE:
         await _handle_page_callback(bot, update, user, args)
+    elif prefix == keyboards.PREFIX_MEDIA:
+        await _handle_media_callback(bot, update, user, args)
     elif prefix == keyboards.PREFIX_SETTINGS:
         await _handle_settings_callback(bot, update, user, args)
     elif prefix == keyboards.PREFIX_ALERT:

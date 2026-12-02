@@ -428,7 +428,7 @@ def _apply_filters(
 
 BASE_COLUMNS = """
     m.id, m.channel_id, m.msg_id, m.posted_at, m.text, m.html, m.search_tokens,
-    m.media_type, m.media_url, m.thumb_url,
+    m.media_type, m.media_url, m.thumb_url, m.duration_seconds,
     m.link_url, m.link_title, m.link_description, m.link_image,
     m.views, m.forwards, m.replies, m.reply_to_msg_id, m.forwarded_from,
     m.hashtags, m.mentions, m.reactions, m.is_pinned, m.edited_at,
@@ -494,7 +494,13 @@ class SearchService:
             if name:
                 extra_channels.append(name)
         if media:
-            parsed.filters.media_types.append(media.lower())
+            media_value = str(media).strip().lower()
+            if media_value in {"text", "only_text"}:
+                parsed.filters.only_text = True
+            elif media_value in {"media", "has_media"}:
+                parsed.filters.has_media = True
+            elif media_value:
+                parsed.filters.media_types.append(media_value)
         if (
             not parsed.ts_query
             and not parsed.like_terms

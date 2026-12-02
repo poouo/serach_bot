@@ -102,6 +102,14 @@ class ChannelRepo:
     def get_by_username(self, username: str) -> dict[str, Any] | None:
         return _row(self.db.query_one("SELECT * FROM channels WHERE lower(username) = lower(?)", (username,)))
 
+    def count_added_since(self, since: int, *, source: str | None = None) -> int:
+        sql = "SELECT COUNT(*) FROM channels WHERE created_at >= ?"
+        params: list[Any] = [int(since)]
+        if source:
+            sql += " AND source = ?"
+            params.append(source)
+        return int(self.db.scalar(sql, params, default=0) or 0)
+
     def update(self, channel_id: int, **fields: Any) -> None:
         updates = {key: value for key, value in fields.items() if key in CHANNEL_EDITABLE}
         if not updates:
@@ -368,6 +376,7 @@ MESSAGE_CONTENT_FIELDS = (
     "media_type",
     "media_url",
     "thumb_url",
+    "duration_seconds",
     "link_url",
     "link_title",
     "link_description",
@@ -391,6 +400,7 @@ class MessageRepo:
         media_type: str | None = None,
         media_url: str | None = None,
         thumb_url: str | None = None,
+        duration_seconds: int | None = None,
         link_url: str | None = None,
         link_title: str | None = None,
         link_description: str | None = None,
@@ -415,6 +425,7 @@ class MessageRepo:
             "media_type": media_type,
             "media_url": media_url,
             "thumb_url": thumb_url,
+            "duration_seconds": int(duration_seconds) if duration_seconds is not None else None,
             "link_url": link_url,
             "link_title": link_title,
             "link_description": link_description,
@@ -438,7 +449,7 @@ class MessageRepo:
         msg_ids = [item["msg_id"] for item in items]
         placeholders = ",".join("?" for _ in msg_ids)
         existing_rows = self.db.query(
-            "SELECT id, msg_id, text, html, media_type, media_url, link_url FROM messages "
+            "SELECT id, msg_id, text, html, media_type, media_url, duration_seconds, link_url FROM messages "
             "WHERE channel_id = ? AND msg_id IN (" + placeholders + ")",
             [channel_id] + msg_ids,
         )
@@ -454,7 +465,7 @@ class MessageRepo:
                 updated += 1
             self.db.execute(
                 "UPDATE messages SET posted_at = ?, text = ?, html = ?, search_tokens = ?, media_type = ?, "
-                "media_url = ?, thumb_url = ?, link_url = ?, link_title = ?, link_description = ?, "
+                "media_url = ?, thumb_url = ?, duration_seconds = ?, link_url = ?, link_title = ?, link_description = ?, "
                 "link_image = ?, views = ?, forwards = ?, replies = ?, reply_to_msg_id = ?, "
                 "forwarded_from = ?, hashtags = ?, mentions = ?, is_pinned = ?, hidden = ?, edited_at = ? "
                 "WHERE id = ?",
@@ -466,6 +477,7 @@ class MessageRepo:
                     item["media_type"],
                     item["media_url"],
                     item["thumb_url"],
+                    item["duration_seconds"],
                     item["link_url"],
                     item["link_title"],
                     item["link_description"],
@@ -495,6 +507,7 @@ class MessageRepo:
                 "media_type",
                 "media_url",
                 "thumb_url",
+                "duration_seconds",
                 "link_url",
                 "link_title",
                 "link_description",
@@ -528,6 +541,7 @@ class MessageRepo:
                         item["media_type"],
                         item["media_url"],
                         item["thumb_url"],
+                        item["duration_seconds"],
                         item["link_url"],
                         item["link_title"],
                         item["link_description"],
@@ -1001,6 +1015,14 @@ class DiscoveryRepo:
             sql += " WHERE " + " AND ".join(where)
         sql += " ORDER BY seen_count DESC, last_seen_at DESC LIMIT ? OFFSET ?"
         return _rows(self.db.query(sql, params + [limit, offset]))
+
+    def candidates(self, *, min_seen: int = 1, limit: int = 10) -> list[dict[str, Any]]:
+        rows = self.db.query(
+            "SELECT * FROM discoveries WHERE status = 'new' AND seen_count >= ? "
+            "ORDER BY seen_count DESC, last_seen_at DESC LIMIT ?",
+            (max(1, int(min_seen)), max(1, int(limit))),
+        )
+        return _rows(rows)
 
     def count(self, status: str | None = None) -> int:
         if status and status != "all":

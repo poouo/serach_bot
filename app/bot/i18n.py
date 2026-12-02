@@ -53,7 +53,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "not_configured": "未配置",
         "unknown_command": "未知命令。发送 /help 查看可用命令。",
         # ------------------------------------------------------------- search
-        "search_header": "🔍 “{query}” · 共 {total} 条结果 · 第 {page}/{pages} 页",
+        "search_header": "🔍 “{query}” · {total} 条 · {page}/{pages} 页",
         "search_no_results": (
             "😕 没有找到与 “{query}” 相关的内容。\n"
             "试试更换关键词，或使用更简短的关键词。"
@@ -66,6 +66,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "no_text": "（无文本内容）",
         "open_message": "查看原消息",
         "truncated": "…… 结果较多，已省略部分条目。",
+        "filter_all": "全部",
+        "filter_text": "文本",
+        "filter_photo": "图片",
+        "filter_video": "视频",
         # ----------------------------------------------------------- settings
         "settings_title": "⚙️ 个人设置",
         "settings_body": (
@@ -170,7 +174,7 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "not_configured": "not configured",
         "unknown_command": "Unknown command. Send /help to see the available commands.",
         # ------------------------------------------------------------- search
-        "search_header": "🔍 “{query}” · {total} results · page {page}/{pages}",
+        "search_header": "🔍 “{query}” · {total} · {page}/{pages}",
         "search_no_results": (
             "😕 Nothing found for “{query}”.\n"
             "Try different or shorter keywords."
@@ -183,6 +187,10 @@ TRANSLATIONS: dict[str, dict[str, str]] = {
         "no_text": "(no text content)",
         "open_message": "Open message",
         "truncated": "… too many results, some entries were omitted.",
+        "filter_all": "All",
+        "filter_text": "Text",
+        "filter_photo": "Photos",
+        "filter_video": "Videos",
         # ----------------------------------------------------------- settings
         "settings_title": "⚙️ Settings",
         "settings_body": (

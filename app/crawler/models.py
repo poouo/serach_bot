@@ -16,6 +16,7 @@ class ParsedMessage:
     media_type: str | None = None
     media_url: str | None = None
     thumb_url: str | None = None
+    duration_seconds: int | None = None
     link_url: str | None = None
     link_title: str | None = None
     link_description: str | None = None

@@ -167,6 +167,7 @@ class PaginationCache:
         page: int = 1,
         per_page: int = 5,
         hide_nsfw: bool = False,
+        media: str = "",
         now: float | int | None = None,
     ) -> str:
         """Store a search context and return its token."""
@@ -178,6 +179,7 @@ class PaginationCache:
             "page": max(1, int(page)),
             "per_page": max(1, int(per_page)),
             "hide_nsfw": bool(hide_nsfw),
+            "media": str(media or ""),
         }
         self._entries[token] = (current + self.ttl, payload)
         self._entries.move_to_end(token)
@@ -545,6 +547,7 @@ class BotService:
         page: int = 1,
         per_page: int = 5,
         hide_nsfw: bool = False,
+        media: str | None = None,
         user_id: int | None = None,
     ) -> dict[str, Any]:
         """Run SearchService.search in a worker thread (source='bot')."""
@@ -553,6 +556,7 @@ class BotService:
             query,
             page=page,
             per_page=per_page,
+            media=media,
             source="bot",
             user_id=user_id,
             hide_nsfw=hide_nsfw,

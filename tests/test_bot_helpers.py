@@ -142,12 +142,29 @@ def test_format_search_message_escapes_user_content():
     assert "<script>" not in text
     assert "&lt;script&gt;" in text
     assert "<b>Demo</b>" not in text
-    assert "&lt;b&gt;Demo&lt;/b&gt;" in text
+    assert "&lt;b&gt;Demo&lt;/b&gt;" not in text
     assert "<mark>" not in text
     assert "<b>关键词</b>" in text
     assert "https://t.me/demo_channel/42" in text
-    assert "2023-11-15" in text
+    assert "11-15" in text
+    assert "demo_channel" in text
     assert len(text) <= 3900
+
+
+def test_format_search_message_shows_media_and_duration():
+    item = _sample_item(media_type="video", duration_seconds=65, snippet_html="短视频")
+    text = format_search_message("zh", _sample_result(items=[item]), display_tz="Asia/Shanghai")
+    assert "🎬" in text
+    assert "1:05" in text
+    assert "<mark>" not in text
+
+
+def test_search_keyboard_has_media_filter_buttons():
+    markup = keyboards.search_keyboard("zh", "token123", 1, 2, media="video")
+    labels = [button.text for button in markup.inline_keyboard[0]]
+    assert labels == ["全部", "文本", "图片", "✓ 视频"]
+    callbacks = [button.callback_data for button in markup.inline_keyboard[0]]
+    assert all(keyboards.parse_callback(data)[0] == keyboards.PREFIX_MEDIA for data in callbacks)
 
 
 def test_format_search_message_empty_and_truncation():
@@ -156,9 +173,9 @@ def test_format_search_message_empty_and_truncation():
     assert "<img" not in empty
     many = [
         _sample_item(id=index, msg_id=index, snippet_html="字" * 600)
-        for index in range(1, 13)
+        for index in range(1, 41)
     ]
-    result = _sample_result(items=many, total=12, pages=2)
+    result = _sample_result(items=many, total=40, pages=4)
     text = format_search_message("en", result, display_tz="Asia/Shanghai")
     assert len(text) <= 3900
     assert "too many results" in text
@@ -206,6 +223,7 @@ def test_pagination_cache_roundtrip_and_expiry():
         "page": 2,
         "per_page": 5,
         "hide_nsfw": True,
+        "media": "",
     }
     assert cache.get(token, now=161.0) is None
     assert cache.get("missing-token", now=100.0) is None
@@ -234,6 +252,8 @@ def test_callback_data_fits_telegram_limit():
     samples = [
         keyboards.page_callback(token, 1),
         keyboards.page_callback(token, 999999),
+        keyboards.media_callback(token, "photo"),
+        keyboards.media_callback(token, "all"),
         keyboards.settings_callback("lang", "en"),
         keyboards.settings_callback("size", 10),
         keyboards.settings_callback("nsfw", 1),

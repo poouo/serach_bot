@@ -75,10 +75,15 @@ def test_search_filters(db, runtime, repo, sample_channel):
     channel_id = sample_channel["id"]
     add_message(repo, channel_id, 1, "photo message about cat", media_type="photo", views=5000)
     add_message(repo, channel_id, 2, "plain text message about cat", views=10)
+    add_message(repo, channel_id, 3, "video message about cat", media_type="video", duration_seconds=65)
     service = SearchService(db, runtime, display_tz="Asia/Shanghai")
     assert service.search("cat has:photo", per_page=10)["total"] == 1
     assert service.search("cat min_views:1000", per_page=10)["total"] == 1
     assert service.search("cat", media="photo", per_page=10)["total"] == 1
+    assert service.search("cat", media="text", per_page=10)["total"] == 1
+    video = service.search("cat", media="video", per_page=10)
+    assert video["total"] == 1
+    assert video["items"][0]["duration_seconds"] == 65
 
 
 def test_search_channel_filter_and_sort(db, runtime, repo, sample_channel):

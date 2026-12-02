@@ -115,6 +115,16 @@ def message_to_parsed(message: Any, username: str) -> ParsedMessage | None:
             reply_count = int(getattr(replies, "replies", 0) or 0)
         except (TypeError, ValueError):
             reply_count = None
+    duration_seconds = None
+    for attr in ("video", "voice", "audio"):
+        media = getattr(message, attr, None)
+        try:
+            value = int(getattr(media, "duration", 0) or 0) if media is not None else 0
+        except (TypeError, ValueError):
+            value = 0
+        if value > 0:
+            duration_seconds = value
+            break
     edited = getattr(message, "edit_date", None)
     date = getattr(message, "date", None)
     posted_at = int(date.timestamp()) if date is not None else int(time.time())
@@ -126,6 +136,7 @@ def message_to_parsed(message: Any, username: str) -> ParsedMessage | None:
         media_type=media_type,
         media_url=None,
         thumb_url=None,
+        duration_seconds=duration_seconds,
         link_url=link_url,
         link_title=link_title,
         link_description=link_description,

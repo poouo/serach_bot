@@ -12,10 +12,11 @@
 
 {% block title %}频道发现{% endblock %}
 {% block page_title %}频道发现{% endblock %}
-{% block page_subtitle %}从已索引消息中挖掘到的公开频道，审核后可加入抓取{% endblock %}
+{% block page_subtitle %}从消息文本、t.me 链接和转发来源挖掘公开频道；可审核添加，也可在系统设置开启自动递归发现{% endblock %}
 
 {% block header_actions %}
 <button type="button" class="btn btn--secondary btn--sm" data-action="refresh-page">{{ icon('refresh', 15) }}刷新</button>
+<a class="btn btn--ghost btn--sm" href="/settings?tab=crawl">{{ icon('settings', 15) }}自动发现设置</a>
 <a class="btn btn--ghost btn--sm" href="/channels">{{ icon('send', 15) }}频道管理</a>
 {% endblock %}
 
@@ -36,6 +37,8 @@
       {% if q %}<a class="btn btn--ghost btn--sm" href="/discovery?status={{ status_filter }}">清除</a>{% endif %}
     </form>
   </div>
+
+  <div class="form-note">{{ icon('info', 15) }}<span>发现来源包括消息正文中的 @频道、t.me 链接和转发来源。自动添加只在频道公开、有消息且达到“被提及次数”时执行，并受每日上限限制；新加入的频道抓取后又会成为新的发现来源。</span></div>
 
   <div class="row row--between">
     <label class="switch">

@@ -19,6 +19,7 @@ MAX_CALLBACK_BYTES = 64
 CALLBACK_SEPARATOR = ":"
 
 PREFIX_PAGE = "pg"
+PREFIX_MEDIA = "mf"
 PREFIX_SETTINGS = "st"
 PREFIX_ALERT = "al"
 PREFIX_CLOSE = "cl"
@@ -62,6 +63,10 @@ def page_callback(token: str, page: int) -> str:
     return build_callback(PREFIX_PAGE, token, int(page))
 
 
+def media_callback(token: str, media: str) -> str:
+    return build_callback(PREFIX_MEDIA, token, str(media or "all"))
+
+
 def settings_callback(name: str, value: Any) -> str:
     return build_callback(PREFIX_SETTINGS, name, value)
 
@@ -80,12 +85,28 @@ def search_keyboard(
     page: int,
     pages: int,
     browser_url: str | None = None,
+    media: str = "",
 ) -> InlineKeyboardMarkup:
-    """Pagination keyboard: previous / next / browser / close."""
+    """Pagination keyboard: media filter / previous / next / browser / close."""
     language = normalize_lang(lang)
     page = max(1, int(page))
     pages = max(1, int(pages))
     rows: list[list[InlineKeyboardButton]] = []
+    active_media = str(media or "all").lower()
+    filter_row: list[InlineKeyboardButton] = []
+    for value, key in (
+        ("all", "filter_all"),
+        ("text", "filter_text"),
+        ("photo", "filter_photo"),
+        ("video", "filter_video"),
+    ):
+        label = t(language, key)
+        if active_media == value:
+            label = "✓ " + label
+        filter_row.append(
+            InlineKeyboardButton(label, callback_data=media_callback(token, value))
+        )
+    rows.append(filter_row)
     nav: list[InlineKeyboardButton] = []
     if page > 1:
         nav.append(

@@ -123,6 +123,78 @@ async def test_auto_mtproto_failure_falls_back_to_web(db, repo, runtime, setting
     assert client.calls == [("telegram", None)]
     assert mtproto.calls == [("telegram", None)]
 
+@pytest.mark.asyncio
+async def test_auto_discovery_adds_public_candidate(db, repo, runtime, settings):
+    runtime.update(
+        {
+            "discovery_enabled": "1",
+            "discovery_auto_approve": "1",
+            "discovery_min_mentions": "2",
+            "discovery_min_subscribers": "0",
+            "discovery_daily_limit": "5",
+            "crawl_delay_ms": "0",
+        }
+    )
+    source, _ = repo.channels.add("source_channel", next_crawl_at=0)
+    repo.discoveries.record(["new_channel"], source_channel_id=source["id"], source_username="source_channel")
+    # One mention is below the threshold.
+    service = _service(
+        db,
+        repo,
+        runtime,
+        settings,
+        FakeClient((FIXTURES / "channel_telegram.html").read_text(encoding="utf-8")),
+    )
+    assert await service._auto_approve_discoveries() == 0
+    repo.discoveries.record(["new_channel"], source_channel_id=source["id"], source_username="source_channel")
+    added = await service._auto_approve_discoveries()
+    assert added == 1
+    channel = repo.channels.get_by_username("new_channel")
+    assert channel is not None
+    assert channel["source"] == "discovery"
+    discovery = next(item for item in repo.discoveries.list(status="all") if item["username"] == "new_channel")
+    assert discovery["status"] == "added"
+    assert discovery["channel_id"] == channel["id"]
+
+
+@pytest.mark.asyncio
+async def test_auto_discovery_is_disabled_by_default(db, repo, runtime, settings):
+    source, _ = repo.channels.add("source_channel", next_crawl_at=0)
+    repo.discoveries.record(["new_channel"], source_channel_id=source["id"], source_username="source_channel")
+    service = _service(
+        db,
+        repo,
+        runtime,
+        settings,
+        FakeClient((FIXTURES / "channel_telegram.html").read_text(encoding="utf-8")),
+    )
+    assert await service._auto_approve_discoveries() == 0
+    assert repo.channels.get_by_username("new_channel") is None
+
+
+def test_discovery_collects_link_and_forward_sources():
+    from app.crawler.models import ParsedChannel, ParsedMessage
+    from app.crawler.service import CrawlService
+
+    dummy = CrawlService.__new__(CrawlService)
+    dummy.runtime = type("R", (), {"get_bool": lambda self, key, default=False: True})()
+    parsed = ParsedChannel(
+        username="source",
+        is_public=True,
+        messages=[
+            ParsedMessage(
+                msg_id=1,
+                posted_at=1,
+                text="正文没有频道名",
+                link_url="https://t.me/from_link",
+                forwarded_from="@from_forward",
+            )
+        ],
+    )
+    candidates = dummy._collect_candidates(parsed)
+    assert "from_link" in candidates
+    assert "from_forward" in candidates
+
 
 @pytest.mark.asyncio
 async def test_initial_crawl_persists_messages(db, repo, runtime, settings):

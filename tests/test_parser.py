@@ -133,6 +133,7 @@ def test_telegram_fixture_media() -> None:
     video = next(item for item in channel.messages if item.media_type == "video")
     assert video.media_url is not None and video.media_url.startswith("https://")
     assert video.thumb_url is not None and video.thumb_url.startswith("https://")
+    assert video.duration_seconds == 6
     photo = next(item for item in channel.messages if item.media_type == "photo")
     assert photo.media_url is not None and photo.media_url.startswith("https://")
     assert photo.thumb_url == photo.media_url

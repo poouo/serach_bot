@@ -78,6 +78,33 @@ def test_message_to_parsed_keeps_media_only_posts():
     assert parsed.text == ""
 
 
+def test_message_to_parsed_reads_video_duration():
+    message = SimpleNamespace(
+        id=8,
+        message="video caption",
+        text="video caption",
+        date=POSTED,
+        edit_date=None,
+        action=None,
+        media=None,
+        photo=None,
+        video=SimpleNamespace(duration=65),
+        video_note=None,
+        voice=None,
+        audio=None,
+        sticker=None,
+        poll=None,
+        geo=None,
+        geo_live=None,
+        contact=None,
+        document=None,
+    )
+    parsed = message_to_parsed(message, "demo")
+    assert parsed is not None
+    assert parsed.media_type == "video"
+    assert parsed.duration_seconds == 65
+
+
 def test_mask_phone():
     assert _mask_phone("+8613800001234") == "+*********1234"
     assert _mask_phone("") == ""

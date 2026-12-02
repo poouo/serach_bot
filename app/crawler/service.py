@@ -101,6 +101,7 @@ class CrawlService:
         self._pending: set[int] = set()
         self._hard_semaphore = asyncio.Semaphore(8)
         self._throttle_lock = asyncio.Lock()
+        self._discovery_lock = asyncio.Lock()
         self._next_request_at = 0.0
         self._stopping = False
         self._last_dispatch = 0.0
@@ -383,6 +384,7 @@ class CrawlService:
                 )
                 self._last_outcome = outcome
                 self._record_discoveries(channel, discovered)
+                await self._auto_approve_discoveries()
                 if alert_items and self.alert_callback:
                     try:
                         await asyncio.wait_for(self.alert_callback(channel, alert_items), timeout=20)
@@ -541,6 +543,7 @@ class CrawlService:
                     media_type=message.media_type,
                     media_url=message.media_url,
                     thumb_url=message.thumb_url,
+                    duration_seconds=message.duration_seconds,
                     link_url=message.link_url,
                     link_title=message.link_title,
                     link_description=message.link_description,
@@ -565,9 +568,17 @@ class CrawlService:
             return set()
         candidates: set[str] = set()
         for message in parsed.messages:
-            for name in self._extract_names(message.text):
-                if name.lower() != parsed.username.lower():
-                    candidates.add(name)
+            blobs = (
+                message.text,
+                message.link_url,
+                message.link_title,
+                message.link_description,
+                message.forwarded_from,
+            )
+            for blob in blobs:
+                for name in self._extract_names(blob or ""):
+                    if name.lower() != parsed.username.lower():
+                        candidates.add(name)
         return candidates
 
     @staticmethod
@@ -596,6 +607,79 @@ class CrawlService:
                 source_channel_id=int(channel["id"]),
                 source_username=channel["username"],
             )
+
+    async def _auto_approve_discoveries(self) -> int:
+        """Validate high-confidence discoveries and add them to the crawl queue.
+
+        Newly added channels are public, have at least one message and match the
+        configured subscriber threshold. Their next crawl can discover more
+        channels, producing the recursive graph from the admin docs.
+        """
+        runtime = self.runtime
+        if not runtime.get_bool("discovery_enabled", True):
+            return 0
+        if not runtime.get_bool("discovery_auto_approve", False):
+            return 0
+        daily_limit = max(0, runtime.get_int("discovery_daily_limit", 20))
+        if daily_limit <= 0:
+            return 0
+        min_mentions = max(1, runtime.get_int("discovery_min_mentions", 3))
+        min_subscribers = max(0, runtime.get_int("discovery_min_subscribers", 0))
+        async with self._discovery_lock:
+            now = int(time.time())
+            day_start = now - (now % 86400)
+            already = self.repo.channels.count_added_since(day_start, source="discovery")
+            remaining = daily_limit - already
+            if remaining <= 0:
+                return 0
+            candidates = self.repo.discoveries.candidates(
+                min_seen=min_mentions,
+                limit=min(remaining, 5),
+            )
+            added = 0
+            for candidate in candidates:
+                username = str(candidate.get("username") or "").strip()
+                if not username:
+                    continue
+                existing = self.repo.channels.get_by_username(username)
+                if existing:
+                    self.repo.discoveries.set_status(username, "added", int(existing["id"]))
+                    continue
+                await self._throttle()
+                try:
+                    parsed = await self._fetch_parsed(username)
+                except CrawlError as exc:
+                    if exc.kind in {"private", "not_found"}:
+                        self.repo.discoveries.set_status(username, "ignored")
+                    logger.debug("Auto discovery skipped @%s: %s", username, exc)
+                    continue
+                except Exception:
+                    logger.debug("Auto discovery validation failed for @%s", username, exc_info=True)
+                    continue
+                if not parsed.is_public or not parsed.messages:
+                    continue
+                if min_subscribers and int(parsed.subscribers or 0) < min_subscribers:
+                    continue
+                try:
+                    channel, created = self.repo.channels.add(
+                        username,
+                        source="discovery",
+                        next_crawl_at=int(time.time()),
+                    )
+                    self.repo.discoveries.set_status(username, "added", int(channel["id"]))
+                    if created:
+                        added += 1
+                        logger.info(
+                            "Auto-approved discovered channel @%s (mentions=%s, subscribers=%s)",
+                            username,
+                            candidate.get("seen_count"),
+                            parsed.subscribers,
+                        )
+                except Exception:
+                    logger.exception("Could not auto-approve discovered channel @%s", username)
+                if added >= remaining:
+                    break
+            return added
 
     def _handle_failure(self, channel: dict[str, Any], exc: CrawlError, duration_ms: int) -> tuple[str, int, bool]:
         now = int(time.time())

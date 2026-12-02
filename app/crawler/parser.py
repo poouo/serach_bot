@@ -414,8 +414,35 @@ def _fill_landing_metadata(channel: ParsedChannel, soup) -> None:
 # ---------------------------------------------------------------------------
 
 
+def _parse_duration(text: str | None) -> int | None:
+    raw = str(text or "").strip()
+    if not raw:
+        return None
+    parts = raw.split(":")
+    if not 1 <= len(parts) <= 3 or not all(part.strip().isdigit() for part in parts):
+        return None
+    values = [int(part.strip()) for part in parts]
+    if len(values) == 3:
+        hours, minutes, seconds = values
+        return hours * 3600 + minutes * 60 + seconds
+    if len(values) == 2:
+        minutes, seconds = values
+        return minutes * 60 + seconds
+    return values[0]
+
+
+def _extract_duration(container, selectors: tuple[str, ...]) -> int | None:
+    for selector in selectors:
+        node = container.select_one(selector)
+        if node is not None:
+            duration = _parse_duration(node.get_text(" ", strip=True))
+            if duration is not None:
+                return duration
+    return None
+
+
 def _extract_media(block, base: str = DEFAULT_BASE_URL):
-    """Return (media_type, media_url, thumb_url) for one message block."""
+    """Return (media_type, media_url, thumb_url, duration_seconds)."""
 
     # Photo (also covers albums: use the first photo).
     photo = block.select_one(".tgme_widget_message_photo_wrap")
@@ -425,7 +452,7 @@ def _extract_media(block, base: str = DEFAULT_BASE_URL):
             image = photo.select_one("img[src]")
             if image is not None:
                 url = _absolute_url(image.get("src"), base=base)
-        return "photo", url, url
+        return "photo", url, url, None
 
     # Regular video and round video (video note).
     video = block.select_one(".tgme_widget_message_video_player, .tgme_widget_message_roundvideo_player")
@@ -440,7 +467,11 @@ def _extract_media(block, base: str = DEFAULT_BASE_URL):
             video_el = video.select_one("video[poster]")
             if video_el is not None:
                 thumb_url = _absolute_url(video_el.get("poster"), base=base)
-        return "video", media_url, thumb_url
+        duration = _extract_duration(
+            block,
+            (".message_video_duration", ".tgme_widget_message_video_duration", "time"),
+        )
+        return "video", media_url, thumb_url, duration
 
     # Sticker: current markup uses data-webp, older variants use background style.
     sticker = block.select_one(
@@ -470,7 +501,7 @@ def _extract_media(block, base: str = DEFAULT_BASE_URL):
                 media_url = _absolute_url(inner.get("src"), base=base)
         if media_url is None:
             media_url = _find_href(sticker)
-        return "sticker", media_url, media_url
+        return "sticker", media_url, media_url, None
 
     # Document (file icon + name + size).  The preview does not expose a direct
     # file URL, so link to the post itself when available.
@@ -481,7 +512,7 @@ def _extract_media(block, base: str = DEFAULT_BASE_URL):
         media_url = _find_href(document)
         if media_url is None and isinstance(document, Tag) and document.name == "a":
             media_url = _absolute_url(document.get("href"), base=base)
-        return "document", media_url, None
+        return "document", media_url, None, None
 
     # Voice message.
     voice = block.select_one(".tgme_widget_message_voice_player, .tgme_widget_message_voice")
@@ -490,7 +521,11 @@ def _extract_media(block, base: str = DEFAULT_BASE_URL):
         if media_url is None:
             media_url = _find_href(voice)
         thumb_url = _style_url(voice.select_one(".tgme_widget_message_audio_thumb"))
-        return "voice", media_url, thumb_url
+        duration = _extract_duration(
+            voice,
+            (".message_voice_duration", ".tgme_widget_message_voice_duration", "time"),
+        )
+        return "voice", media_url, thumb_url, duration
 
     # Audio track.
     audio = block.select_one(".tgme_widget_message_audio_player, .tgme_widget_message_audio")
@@ -501,11 +536,15 @@ def _extract_media(block, base: str = DEFAULT_BASE_URL):
         if media_url is None:
             media_url = _find_href(audio)
         thumb_url = _style_url(audio.select_one(".tgme_widget_message_audio_thumb"))
-        return "audio", media_url, thumb_url
+        duration = _extract_duration(
+            audio,
+            (".message_audio_duration", ".tgme_widget_message_audio_duration", "time"),
+        )
+        return "audio", media_url, thumb_url, duration
 
     # Poll: the model has no poll fields, only the media type.
     if block.select_one(".tgme_widget_message_poll") is not None:
-        return "poll", None, None
+        return "poll", None, None, None
 
     # Location: link to the map plus a static map thumbnail when available.
     location = block.select_one(".tgme_widget_message_location_wrap, .tgme_widget_message_location")
@@ -515,21 +554,21 @@ def _extract_media(block, base: str = DEFAULT_BASE_URL):
         if thumb_url is None:
             inner = location.select_one(".tgme_widget_message_location")
             thumb_url = _style_url(inner)
-        return "location", media_url, thumb_url
+        return "location", media_url, thumb_url, None
 
     # Contact card.
     contact = block.select_one(".tgme_widget_message_contact")
     if contact is not None:
-        return "contact", _find_href(contact), None
+        return "contact", _find_href(contact), None, None
 
     # Last resort: a bare video element (e.g. GIF in older layouts).
     bare_video = block.select_one("video.tgme_widget_message_video, video.tgme_widget_message_roundvideo")
     if bare_video is not None:
         media_url = _absolute_url(bare_video.get("src"), base=base)
         thumb_url = _absolute_url(bare_video.get("poster"), base=base)
-        return "video", media_url, thumb_url
+        return "video", media_url, thumb_url, None
 
-    return None, None, None
+    return None, None, None, None
 
 
 def _extract_link_preview(block, message: ParsedMessage, base: str = DEFAULT_BASE_URL) -> None:
@@ -657,10 +696,11 @@ def _parse_message(block, msg_id: int) -> ParsedMessage:
         message.text = _plain_text(text_el)
         message.html = _rich_text(text_el)
 
-    media_type, media_url, thumb_url = _extract_media(block)
+    media_type, media_url, thumb_url, duration_seconds = _extract_media(block)
     message.media_type = media_type
     message.media_url = media_url
     message.thumb_url = thumb_url
+    message.duration_seconds = duration_seconds
 
     _extract_link_preview(block, message)
 
