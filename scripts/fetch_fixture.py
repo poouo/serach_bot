@@ -1,4 +1,4 @@
-import sys, os, time, urllib.request
+import os, time, urllib.request
 
 UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0 Safari/537.36"
 out_dir = os.path.join(os.path.dirname(__file__), "..", "tests", "fixtures")

@@ -65,7 +65,7 @@ class MaintenanceService:
             if deleted:
                 logger.info("Retention cleanup removed %s messages older than %s days", deleted, retention_days)
         if now - self._last_optimize > 24 * 3600:
-            self.db.execute("PRAGMA optimize")
+            self.db.analyze()
             self.db.optimize_fts()
             self._last_optimize = now
         cutoff_crawl = int(now) - CRAWL_LOG_RETENTION_DAYS * 86400
@@ -79,7 +79,7 @@ class MaintenanceService:
     def _prune_backups(self) -> None:
         try:
             backups = sorted(
-                Path(self.settings.backup_dir).glob("*.db"),
+                Path(self.settings.backup_dir).glob("*.sql"),
                 key=lambda item: item.stat().st_mtime,
                 reverse=True,
             )

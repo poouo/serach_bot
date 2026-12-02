@@ -1,4 +1,9 @@
-"""Shared pytest fixtures for the TG Search test suite."""
+"""Shared pytest fixtures for the TG Search test suite.
+
+Tests run against a real PostgreSQL database. Set TEST_DATABASE_URL to point at
+an empty test database (CI uses a postgres service container, locally the
+default is the non-standard 55432 port used by the development instance).
+"""
 
 from __future__ import annotations
 
@@ -11,9 +16,21 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
+TEST_DATABASE_URL = os.environ.get(
+    "TEST_DATABASE_URL",
+    "postgresql://tgsearch:tgsearch@127.0.0.1:55432/tgsearch_test",
+)
+
 # Make sure importing app.main during tests never writes into the real data dir.
 os.environ.setdefault("DATA_DIR", tempfile.mkdtemp(prefix="tgsearch-test-"))
 os.environ.setdefault("BOT_ENABLED", "0")
+os.environ.setdefault("TGSEARCH_NO_GLOBAL_APP", "1")
+os.environ.setdefault("DATABASE_URL", TEST_DATABASE_URL)
+os.environ.setdefault("DB_HOST", "127.0.0.1")
+os.environ.setdefault("DB_PORT", "55432")
+os.environ.setdefault("DB_NAME", "tgsearch_test")
+os.environ.setdefault("DB_USER", "tgsearch")
+os.environ.setdefault("DB_PASSWORD", "tgsearch")
 
 import pytest  # noqa: E402
 
@@ -22,13 +39,27 @@ from app.db import Database  # noqa: E402
 from app.repositories import Repo  # noqa: E402
 from app.search import SearchService  # noqa: E402
 
+TRUNCATE_SQL = (
+    "TRUNCATE channels, messages, users, discoveries, search_logs, crawl_logs, "
+    "settings, content_rules, admins, api_tokens, saved_searches, audit_logs "
+    "RESTART IDENTITY CASCADE"
+)
+
+
+@pytest.fixture(scope="session")
+def pg_database():
+    database = Database(TEST_DATABASE_URL, min_size=1, max_size=8)
+    database.init()
+    try:
+        yield database
+    finally:
+        database.close()
+
 
 @pytest.fixture()
-def db(tmp_path):
-    database = Database(tmp_path / "test.db")
-    database.init()
-    yield database
-    database.close()
+def db(pg_database):
+    pg_database.execute(TRUNCATE_SQL)
+    yield pg_database
 
 
 @pytest.fixture()

@@ -5,7 +5,6 @@ from __future__ import annotations
 import json
 import math
 import platform
-import sqlite3
 import time
 from datetime import datetime
 from typing import Any
@@ -597,14 +596,14 @@ def create_web_router(ctx) -> APIRouter:
         server = {
             "version": __version__,
             "python": platform.python_version(),
-            "sqlite": sqlite3.sqlite_version,
+            "database": "PostgreSQL",
             "data_dir": str(ctx.settings.data_dir),
             "db_size": ctx.db.size_bytes(),
             "base_url": ctx.settings.base_url or "（未配置，使用当前访问地址）",
             "display_tz": ctx.settings.display_tz,
             "started_at": ctx.started_at,
             "uptime": int(time.time()) - ctx.started_at,
-            "fts": "FTS5 已启用" if ctx.db.fts_available else "FTS5 不可用（LIKE 回退）",
+            "fts": "PostgreSQL 全文检索（tsvector/GIN）已启用",
         }
         return renderer(
             request,
@@ -630,7 +629,7 @@ def create_web_router(ctx) -> APIRouter:
         backups = []
         try:
             for entry in sorted(
-                ctx.settings.backup_dir.glob("*.db"), key=lambda item: item.stat().st_mtime, reverse=True
+                ctx.settings.backup_dir.glob("*.sql"), key=lambda item: item.stat().st_mtime, reverse=True
             )[:20]:
                 stat = entry.stat()
                 backups.append({"name": entry.name, "size": stat.st_size, "created_at": int(stat.st_mtime)})
@@ -641,7 +640,8 @@ def create_web_router(ctx) -> APIRouter:
             "size": ctx.db.size_bytes(),
             "counts": ctx.repo.db.table_counts(),
             "integrity": integrity,
-            "path": str(ctx.settings.db_path),
+            "path": ctx.settings.db_host + ":" + str(ctx.settings.db_port) + "/" + ctx.settings.db_name,
+            "engine": "PostgreSQL",
         }
         return renderer(
             request,

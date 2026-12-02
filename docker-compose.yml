@@ -1,4 +1,30 @@
 services:
+  db:
+    image: postgres:15-alpine
+    container_name: tgsearch-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-tgsearch}
+      POSTGRES_USER: ${POSTGRES_USER:-tgsearch}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?请在 .env 设置 POSTGRES_PASSWORD}
+      TZ: ${DISPLAY_TZ:-Asia/Shanghai}
+    # 故意使用非标准宿主机端口，并且只监听 127.0.0.1，避免和宿主机自带 PostgreSQL 冲突
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-55432}:5432"
+    volumes:
+      - tgsearch-pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-tgsearch} -d ${POSTGRES_DB:-tgsearch}"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    shm_size: 256mb
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
   tgsearch:
     build: .
     image: tgsearch:latest
@@ -6,6 +32,9 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      DB_HOST: db
+      DB_PORT: 5432
     ports:
       - "8080:8080"
     volumes:
@@ -13,6 +42,15 @@ services:
       #   mkdir -p ./data && sudo chown -R 10001:10001 ./data
       # and replace the line below with: ./data:/data
       - tgsearch-data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import os,urllib.request,sys;port=os.environ.get('PORT','8080');sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:'+port+'/healthz',timeout=4).status==200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      start_period: 30s
+      retries: 3
     logging:
       driver: json-file
       options:
@@ -21,3 +59,4 @@ services:
 
 volumes:
   tgsearch-data:
+  tgsearch-pgdata:

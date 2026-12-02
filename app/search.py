@@ -1,7 +1,7 @@
 """Search: indexing tokenizer, query parser, FTS query builder and snippets.
 
 CJK text is indexed as overlapping bigrams while latin words are indexed as
-normalised words. Queries are translated into FTS5 MATCH expressions (phrases
+normalised words. Queries are translated into PostgreSQL tsquery expressions (phrases
 for CJK runs, prefix matches for latin words); one-character CJK terms fall
 back to LIKE so short Chinese queries still work.
 """
@@ -122,11 +122,10 @@ class QueryFilters:
 class ParsedQuery:
     raw: str
     filters: QueryFilters = field(default_factory=QueryFilters)
-    fts_match: str | None = None
+    ts_query: str | None = None
     highlight_terms: list[str] = field(default_factory=list)
     like_terms: list[str] = field(default_factory=list)
     exclude_terms: list[str] = field(default_factory=list)
-    negative_fts: str | None = None
     errors: list[str] = field(default_factory=list)
 
 
@@ -174,6 +173,21 @@ def _parse_local_date(value: str, display_tz: str, *, end: bool = False) -> int 
     return None
 
 
+def _ts_quote(token: str) -> str:
+    return "'" + token.replace("'", "''") + "'"
+
+
+def _ts_part(tokens: list[str], *, phrase: bool) -> str:
+    quoted = [_ts_quote(token) for token in tokens]
+    if not quoted:
+        return ""
+    if phrase:
+        return " <-> ".join(quoted)
+    if len(tokens[0]) >= 2 and LATIN_TOKEN_RE.match(tokens[0]):
+        quoted[0] = quoted[0] + ":*"
+    return " & ".join(quoted)
+
+
 def parse_query(raw: str, *, display_tz: str = "Asia/Shanghai", max_length: int = 128) -> ParsedQuery:
     """Parse a user query string into FTS terms plus structured filters.
 
@@ -187,7 +201,6 @@ def parse_query(raw: str, *, display_tz: str = "Asia/Shanghai", max_length: int 
         raw = raw[:max_length]
     parsed = ParsedQuery(raw=raw)
     positives: list[str] = []
-    negatives: list[str] = []
 
     for term, quoted in _split_terms(raw):
         negated = False
@@ -289,46 +302,31 @@ def parse_query(raw: str, *, display_tz: str = "Asia/Shanghai", max_length: int 
         if not content:
             continue
         if has_cjk(content) and len(content) == 1:
-            (negatives if negated else parsed.like_terms).append(content)
-            if not negated:
-                parsed.highlight_terms.append(content)
-            else:
+            if negated:
                 parsed.exclude_terms.append(content)
+            else:
+                parsed.like_terms.append(content)
+                parsed.highlight_terms.append(content)
             continue
         tokens = tokenize_for_index(content).split()
         if not tokens:
             if content and has_cjk(content):
-                parsed.like_terms.append(content)
-                if not negated:
-                    parsed.highlight_terms.append(content)
-                else:
+                if negated:
                     parsed.exclude_terms.append(content)
-            continue
-        if quoted or has_cjk(content):
-            # CJK runs / phrases become an ordered phrase of tokens.
-            if len(tokens) == 1:
-                expression = tokens[0]
-            else:
-                expression = '"' + " ".join(tokens) + '"'
-            (negatives if negated else positives).append(expression)
-        else:
-            parts = []
-            for index, token in enumerate(tokens):
-                if index == 0 and len(token) >= 2 and LATIN_TOKEN_RE.match(token):
-                    parts.append(token + "*")
                 else:
-                    parts.append(token)
-            expression = " ".join(parts)
-            (negatives if negated else positives).append(expression)
+                    parsed.like_terms.append(content)
+                    parsed.highlight_terms.append(content)
+            continue
+        phrase = bool(quoted) or has_cjk(content)
+        part = _ts_part(tokens, phrase=phrase)
         if negated:
             parsed.exclude_terms.append(content)
         else:
+            positives.append(part)
             parsed.highlight_terms.append(content)
 
     if positives:
-        parsed.fts_match = " AND ".join("(" + item + ")" for item in positives)
-    if negatives:
-        parsed.negative_fts = " AND ".join("(" + item + ")" for item in negatives)
+        parsed.ts_query = " & ".join("(" + part + ")" for part in positives)
     # De-duplicate highlight terms, longest first for highlighting.
     seen: set[str] = set()
     unique_terms: list[str] = []
@@ -339,15 +337,6 @@ def parse_query(raw: str, *, display_tz: str = "Asia/Shanghai", max_length: int 
             unique_terms.append(term)
     parsed.highlight_terms = sorted(unique_terms, key=len, reverse=True)
     return parsed
-
-
-def build_fts_expression(parsed: ParsedQuery) -> str | None:
-    if not parsed.fts_match:
-        return None
-    expression = "(" + parsed.fts_match + ")"
-    if parsed.negative_fts:
-        expression += " NOT (" + parsed.negative_fts + ")"
-    return expression
 
 
 def make_snippet(text: str, terms: Iterable[str], max_length: int = 240) -> tuple[str, bool]:
@@ -406,7 +395,7 @@ def _apply_filters(
             if name and name.lower() not in {item.lower() for item in channels}:
                 channels.append(name)
     if channels:
-        clauses.append("c.username IN (" + ",".join("?" for _ in channels) + ")")
+        clauses.append("lower(c.username) IN (" + ",".join("lower(?)" for _ in channels) + ")")
         params.extend(channels)
     if filters.media_types:
         clauses.append("m.media_type IN (" + ",".join("?" for _ in filters.media_types) + ")")
@@ -432,7 +421,7 @@ def _apply_filters(
     if hide_nsfw:
         clauses.append("(c.tags IS NULL OR lower(c.tags) NOT LIKE '%nsfw%')")
     for word in exclude_words[:30]:
-        clauses.append("m.text NOT LIKE ? ESCAPE '\\'")
+        clauses.append("m.text NOT ILIKE ? ESCAPE '\\'")
         params.append("%" + like_escape(word) + "%")
     return clauses, params
 
@@ -507,7 +496,7 @@ class SearchService:
         if media:
             parsed.filters.media_types.append(media.lower())
         if (
-            not parsed.fts_match
+            not parsed.ts_query
             and not parsed.like_terms
             and not parsed.exclude_terms
             and parsed.filters.is_empty()
@@ -517,16 +506,14 @@ class SearchService:
 
         where: list[str] = []
         params: list[Any] = []
-        fts_expression = build_fts_expression(parsed)
-        if not self.db.fts_available:
-            fts_expression = None
+        ts_query = parsed.ts_query
 
         if parsed.like_terms:
             for term in parsed.like_terms:
-                where.append("m.text LIKE ? ESCAPE '\\'")
+                where.append("m.text ILIKE ? ESCAPE '\\'")
                 params.append("%" + like_escape(term) + "%")
         for term in parsed.exclude_terms:
-            where.append("m.text NOT LIKE ? ESCAPE '\\'")
+            where.append("m.text NOT ILIKE ? ESCAPE '\\'")
             params.append("%" + like_escape(term) + "%")
 
         filter_clauses, filter_params = _apply_filters(
@@ -538,34 +525,26 @@ class SearchService:
         where.extend(filter_clauses)
         params.extend(filter_params)
 
-        if fts_expression is None and not self.db.fts_available:
-            # LIKE fallback for every positive term when FTS is unavailable.
-            for term in parsed.highlight_terms:
-                where.append("m.text LIKE ? ESCAPE '\\'")
-                params.append("%" + like_escape(term) + "%")
-            if not where and not any([query.strip(), channel]):
-                return self._empty_result(started, page, per_page, parsed)
-
         base = "FROM messages m JOIN channels c ON c.id = m.channel_id"
         where_sql = (" WHERE " + " AND ".join("(" + clause + ")" for clause in where)) if where else ""
 
-        if fts_expression:
+        if ts_query:
             from_sql = (
-                "FROM messages_fts JOIN messages m ON m.id = messages_fts.rowid "
-                "JOIN channels c ON c.id = m.channel_id"
+                "FROM messages m JOIN channels c ON c.id = m.channel_id "
+                "CROSS JOIN (SELECT to_tsquery('simple', ?) AS tsq) q"
             )
-            match_sql = "messages_fts MATCH ?"
-            match_params: list[Any] = [fts_expression]
+            match_sql = "m.search_vector @@ q.tsq"
             if where:
                 match_sql += " AND " + " AND ".join("(" + clause + ")" for clause in where)
+            query_params: list[Any] = [ts_query] + params
             count_sql = "SELECT COUNT(*) " + from_sql + " WHERE " + match_sql
-            total = int(self.db.scalar(count_sql, match_params + params, default=0) or 0)
+            total = int(self.db.scalar(count_sql, query_params, default=0) or 0)
             order_sql = _order_clause(parsed.filters.sort, has_rank=True)
             select_sql = (
-                "SELECT " + BASE_COLUMNS + ", bm25(messages_fts) AS rank " + from_sql + " WHERE " + match_sql
-                + order_sql + " LIMIT ? OFFSET ?"
+                "SELECT " + BASE_COLUMNS + ", ts_rank_cd(m.search_vector, q.tsq) AS rank "
+                + from_sql + " WHERE " + match_sql + order_sql + " LIMIT ? OFFSET ?"
             )
-            rows = self.db.query(select_sql, match_params + params + [per_page, (page - 1) * per_page])
+            rows = self.db.query(select_sql, query_params + [per_page, (page - 1) * per_page])
         else:
             count_sql = "SELECT COUNT(*) " + base + where_sql
             total = int(self.db.scalar(count_sql, params, default=0) or 0)
@@ -632,7 +611,7 @@ class SearchService:
         results: list[dict[str, str]] = []
         seen: set[str] = set()
         for row in self.db.query(
-            "SELECT username, title FROM channels WHERE lower(username) LIKE lower(?) OR title LIKE ? "
+            "SELECT username, title FROM channels WHERE username ILIKE ? OR title ILIKE ? "
             "ORDER BY message_count DESC LIMIT ?",
             (like, "%" + prefix + "%", limit),
         ):
@@ -642,7 +621,7 @@ class SearchService:
             results.append({"type": "channel", "value": row["username"], "label": label})
             seen.add(row["username"].lower())
         for row in self.db.query(
-            "SELECT query, COUNT(*) AS c FROM search_logs WHERE query LIKE ? GROUP BY query ORDER BY c DESC LIMIT ?",
+            "SELECT query, COUNT(*) AS c FROM search_logs WHERE query ILIKE ? GROUP BY query ORDER BY c DESC LIMIT ?",
             (like, limit),
         ):
             value = row["query"]
@@ -678,5 +657,5 @@ def _order_clause(sort: str, *, has_rank: bool) -> str:
     if sort == "oldest":
         return " ORDER BY m.posted_at ASC, m.id ASC"
     if has_rank:
-        return " ORDER BY rank ASC, m.posted_at DESC"
+        return " ORDER BY rank DESC, m.posted_at DESC"
     return " ORDER BY m.posted_at DESC, m.id DESC"

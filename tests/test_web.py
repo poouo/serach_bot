@@ -8,6 +8,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.config import Settings
+from tests.conftest import TEST_DATABASE_URL
 
 
 def _make_settings(tmp_path) -> Settings:
@@ -20,6 +21,7 @@ def _make_settings(tmp_path) -> Settings:
         bot_enabled=False,
         bot_token="",
         crawl_enabled=False,
+        database_url=TEST_DATABASE_URL,
     )
 
 
@@ -33,7 +35,7 @@ def _csrf_from(html_text: str) -> str:
 
 
 @pytest.fixture()
-def client(tmp_path):
+def client(tmp_path, db):
     from app.main import create_app
 
     settings = _make_settings(tmp_path)

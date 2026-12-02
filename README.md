@@ -1,6 +1,6 @@
 # TG Search Bot
 
-一个**不需要 Telegram 用户账号（小号）**的公开频道搜索机器人：通过匿名抓取 Telegram 公开频道预览页建立本地全文索引，同时提供 Telegram Bot、Web 管理后台和 REST API，一条 docker compose 命令即可部署。
+一个**不需要 Telegram 用户账号（小号）**的公开频道搜索机器人：通过匿名抓取 Telegram 公开频道预览页建立本地全文索引，同时提供 Telegram Bot、Web 管理后台和 REST API，app + PostgreSQL 双容器部署，一条交互式脚本即可完成。
 
 > 后台 UI 的设计语言参考了 Forwardx（侧栏分组、stat 卡片、oklch 主题变量、浅色/深色切换）。
 
@@ -21,7 +21,7 @@
 - 支持 HTTP/SOCKS 代理、UA 轮换、请求间隔与并发控制，降低被 t.me 限流的概率
 
 **搜索**
-- SQLite FTS5 全文索引，中文使用 bigram 分词（"人工智能"、"智能" 都能搜到），英文按单词/前缀匹配
+- PostgreSQL 全文索引（tsvector + GIN），中文沿用 bigram 分词（"人工智能"、"智能" 都能搜到），英文按单词/前缀匹配
 - 支持精确短语、排除词、频道过滤、时间过滤、媒体类型过滤、浏览量过滤、排序和分页
 - 搜索结果高亮、摘要、原消息链接、频道信息、媒体预览字段
 - 性能足够个人/小团队使用：十万级消息通常毫秒到百毫秒级返回
@@ -72,13 +72,13 @@ Telegram 官方为公开频道提供了无需登录的网页预览页，例如�
 - 翻页：https://t.me/s/telegram?before=441
 - 单条消息永久链接：https://t.me/telegram/441
 
-本项目定时抓取这些页面（和普通访客浏览网页完全相同），解析消息文本、媒体类型、链接预览、浏览量和分页游标，写入 SQLite 并建立 FTS5 索引。Bot、Web 和 API 都只查询本地索引，不会调用 Telegram 的用户 API，因此不存在“养号/封号”问题。
+本项目定时抓取这些页面（和普通访客浏览网页完全相同），解析消息文本、媒体类型、链接预览、浏览量和分页游标，写入 PostgreSQL 并建立 tsvector 全文索引。Bot、Web 和 API 都只查询本地索引，不会调用 Telegram 的用户 API，因此不存在“养号/封号”问题。
 
 ~~~mermaid
 flowchart LR
     A[t.me/s 公开预览页] -->|httpx 抓取 + 限速/重试/代理| B[HTML 解析器]
-    B --> C[(SQLite WAL)]
-    C --> D[FTS5 全文索引]
+    B --> C[(PostgreSQL 容器)]
+    C --> D[tsvector / GIN 全文索引]
     C --> E[搜索服务]
     D --> E
     E --> F[Telegram Bot]
@@ -99,7 +99,8 @@ flowchart LR
 ### 1. 准备
 
 - Linux / macOS 主机，已安装 Docker（脚本不需要 docker compose）
-- 服务器能访问 ghcr.io 与 t.me
+- 服务器能访问 ghcr.io、Docker Hub（拉取 postgres:15-alpine）与 t.me
+- 部署会启动两个容器：应用 tgsearch + 数据库 tgsearch-db，并创建独立 Docker 网络和数据卷
 - 首次部署前，确认仓库的 GitHub Actions 已成功构建镜像（Actions 页面）；默认镜像地址：
 
 ~~~
@@ -116,14 +117,16 @@ cd serach_bot
 sudo bash deploy.sh
 ~~~
 
-菜单会显示安装状态、容器状态、当前版本、镜像标签、访问端口、安装目录和数据目录；未安装时直接选择「安装」即可。
+菜单会显示安装状态、应用/数据库容器状态、当前版本、镜像标签、访问端口、数据库端口、安装目录和数据目录；未安装时直接选择「安装」即可。
 
-- **安装**：交互式选择安装目录、数据目录、端口、管理员账号/密码、Bot Token、时区、抓取频率和镜像标签；自动写 .env（权限 600）、拉取镜像、启动容器并等待健康检查
-- **更新**：显示当前版本；先在线备份 SQLite 到 data/backups/pre-update-*.db，再拉取镜像并重建容器；新版本健康检查失败会自动回滚旧镜像
-- **卸载**：可选择仅删除容器、删除容器和镜像、或彻底删除容器/镜像/配置/数据；卸载时保留的配置和数据可以在下次运行脚本时「恢复安装」
-- **状态 / 日志**：版本、健康状态、端口、数据占用、容器资源与最近 80 行日志
+- **安装**：交互式选择安装/数据目录、应用端口、PostgreSQL 宿主机端口、管理员账号/密码、Bot Token、时区、抓取频率和镜像标签；自动创建 Docker 网络、PostgreSQL 数据卷、写 .env（权限 600），先启动并等待 PostgreSQL 就绪，再启动应用并等待健康检查
+- **更新应用**：显示当前版本；先用 pg_dump 在线备份数据库到 data/backups/pre-update-*.sql，再拉取新应用镜像并重建应用容器；新版本健康检查失败会自动回滚旧应用镜像
+- **卸载**：可选择仅删除应用容器、删除应用+数据库容器及镜像、或彻底删除容器/镜像/数据库卷/应用数据/配置；卸载时保留的数据可以在下次运行脚本时「恢复安装」
+- **状态 / 日志**：版本、应用与数据库健康状态、端口、数据占用与两个容器的最近日志
 
-数据默认位于安装目录下的 data/，安装目录默认是 /opt/tg-search（root）或 ~/tg-search（普通用户），也可以在安装时自定义。
+PostgreSQL 只监听宿主机 **127.0.0.1:55432**（默认，非标准端口，可在安装时修改，脚本禁止使用 5432），因此不会和机器上已有的 PostgreSQL 冲突；容器内的应用通过 Docker 网络访问数据库，不经过宿主机端口。
+
+应用数据默认位于安装目录下的 data/（备份、日志、初始密码）；PostgreSQL 数据保存在 Docker 命名卷 tgsearch-pgdata 中。安装目录默认是 /opt/tg-search（root）或 ~/tg-search（普通用户），可以自定义。
 
 ### 3. 登录后台
 
@@ -178,12 +181,14 @@ about - 关于
 git clone https://github.com/poouo/serach_bot.git
 cd serach_bot
 cp .env.example .env
-# 编辑 .env，至少设置强 ADMIN_PASSWORD
+# 编辑 .env：至少设置强 ADMIN_PASSWORD 和 POSTGRES_PASSWORD（两处 DB_PASSWORD/POSTGRES_PASSWORD 保持一致）
 docker compose up -d --build
-docker compose logs -f tgsearch
+docker compose logs -f tgsearch tgsearch-db
 ~~~
 
 健康检查：curl http://127.0.0.1:8080/healthz
+
+compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 127.0.0.1:55432，可通过 .env 的 POSTGRES_HOST_PORT 修改（不要用 5432）。
 
 ## 版本、镜像与更新
 
@@ -206,7 +211,7 @@ docker compose logs -f tgsearch
 
 工作流文件 .github/workflows/docker.yml：
 
-1. test 任务：Python 3.12 下安装依赖并运行完整 pytest，测试不通过不会构建镜像
+1. test 任务：启动 PostgreSQL 15 service，Python 3.12 下安装依赖并运行完整 pytest，测试不通过不会构建镜像
 2. build 任务：QEMU + Buildx 构建多架构镜像，登录 GHCR 后推送 latest / 版本 / commit 等标签
 
 首次使用：
@@ -227,18 +232,31 @@ source .venv/bin/activate
 
 pip install -r requirements-dev.txt
 cp .env.example .env
-# 修改 .env 中的 DATA_DIR=./data 等
+# .env 中至少设置 ADMIN_PASSWORD、POSTGRES_PASSWORD、DB_PASSWORD（后两者保持一致）
+# 本地直接运行 Python 时把 DB_HOST 改成 127.0.0.1、DB_PORT 改成 55432
 python -m app
 ~~~
 
-打开 http://127.0.0.1:8080 。运行测试：
+本地 PostgreSQL（端口故意不用 5432）：
 
 ~~~bash
+docker run -d --name tgsearch-db-dev \
+  -p 127.0.0.1:55432:5432 \
+  -e POSTGRES_DB=tgsearch \
+  -e POSTGRES_USER=tgsearch \
+  -e POSTGRES_PASSWORD=change-me \
+  postgres:15-alpine
+~~~
+
+打开 http://127.0.0.1:8080 。运行测试需要可用的 PostgreSQL：
+
+~~~bash
+export TEST_DATABASE_URL=postgresql://tgsearch:change-me@127.0.0.1:55432/tgsearch_test
 pytest -q
 ~~~
 
 说明：
-- 必须单进程运行（SQLite 写入 + 内存调度器 + Bot 长轮询），不要用多个 uvicorn worker
+- 建议单应用实例运行：内存调度器与 Bot 长轮询要求单进程；数据库可独立扩展
 - 开发时可以用 scripts/seed_demo.py 灌入演示数据，方便看后台界面
 - 管理员密码重置：python scripts/reset_password.py --username admin --random
 
@@ -256,6 +274,13 @@ pytest -q
 | HOST / PORT | 0.0.0.0 / 8080 | 监听地址与端口 |
 | BASE_URL | 空 | 对外访问地址，HTTPS 部署时用于链接与安全 Cookie |
 | DISPLAY_TZ | Asia/Shanghai | 仅影响后台时间显示 |
+| DATABASE_URL | 空 | 完整 PostgreSQL DSN，设置后优先于下面的 DB_* 分项 |
+| DB_HOST / DB_PORT | 127.0.0.1 / 55432 | 数据库地址；容器部署时由 deploy.sh 设为 tgsearch-db / 5432 |
+| DB_NAME / DB_USER | tgsearch / tgsearch | 数据库名和用户 |
+| DB_PASSWORD | 空 | 数据库密码；deploy.sh 自动生成并写入 .env |
+| DB_POOL_MIN / DB_POOL_MAX | 1 / 10 | psycopg 连接池大小 |
+| POSTGRES_DB / POSTGRES_USER / POSTGRES_PASSWORD | tgsearch / tgsearch / 空 | docker compose 中 PostgreSQL 容器的初始化参数 |
+| POSTGRES_HOST_PORT | 55432 | 数据库宿主机端口，仅绑定 127.0.0.1，禁止用 5432 |
 | ADMIN_USERNAME | admin | 管理员用户名 |
 | ADMIN_PASSWORD | 空 | 首次启动创建管理员；已存在时不覆盖 |
 | SECRET_KEY | 自动生成 | Session 签名密钥，持久化在 data/.secret_key |
@@ -276,7 +301,7 @@ pytest -q
 | SEED_CHANNELS | 空 | 首次空库时自动导入的频道，逗号分隔 |
 | TRUST_PROXY_HEADERS | 0 | 反代场景下信任 X-Forwarded-For |
 | LOG_LEVEL | INFO | 日志级别 |
-| DATA_DIR | ./data（容器内 /data） | 数据库、备份、日志目录 |
+| DATA_DIR | ./data（容器内 /data） | 应用备份、日志、.secret_key 目录（数据库在 PostgreSQL 容器中） |
 
 ### 运行时设置（后台「系统设置」直接修改，立即生效）
 
@@ -464,59 +489,55 @@ server {
 
 ## 数据、备份与迁移
 
-- 所有数据都在数据目录（容器内 /data）：tgsearch.db（WAL 模式）、backups/、logs/、.secret_key
-- 后台「备份与导出」可一键创建并下载数据库快照，也可以直接备份整个数据目录
-- 恢复：停止容器 → 用备份的 tgsearch.db 覆盖 data/tgsearch.db（同时删除 -wal/-shm）→ 启动
-- 迁移服务器：拷贝整个数据目录即可（.secret_key 一起拷贝可保持登录状态）
-- 建议定期把备份下载到其他机器
-
-~~~bash
-# 使用命名卷时，手动备份数据卷
-docker run --rm -v tg_search_bot_tgsearch-data:/data -v "$PWD":/backup \
-  alpine tar czf /backup/tgsearch-data.tar.gz -C /data .
-~~~
+- PostgreSQL 数据保存在 Docker 卷 tgsearch-pgdata；应用数据保存在数据目录 /data（backups/、logs/、.secret_key、initial_admin_password.txt）
+- 备份方式：
+  - deploy.sh 更新应用前自动执行 pg_dump，输出到 data/backups/pre-update-*.sql
+  - 后台「备份与导出」可一键执行 pg_dump 并下载 SQL 备份
+  - 手动备份：docker exec tgsearch-db pg_dump -U tgsearch -d tgsearch --clean --if-exists > backup.sql
+- 恢复：
+  - 停止应用容器（docker stop tgsearch）
+  - 执行 docker exec -i tgsearch-db psql -U tgsearch -d tgsearch < backup.sql
+  - 启动应用容器
+- 不要直接复制正在运行的 PostgreSQL 数据卷来备份；请使用 pg_dump
+- 迁移服务器：在新机器部署后恢复 SQL 备份，并复制应用数据目录（.secret_key 一起复制可保持登录状态）
+- 建议定期把 SQL 备份下载到其他机器
 
 ---
 
-## 数据库与性能：SQLite、PostgreSQL 与单容器
+## 数据库与性能（PostgreSQL 双容器）
 
-当前版本使用 **SQLite（WAL + FTS5 全文索引）**，数据库文件位于数据目录的 tgsearch.db。
+当前版本只使用 **PostgreSQL 15**，不再使用 SQLite。部署结构固定为两个容器：tgsearch（应用）+ tgsearch-db（数据库），通过 Docker 网络通信。
 
-### SQLite 会有性能瓶颈吗？
+### 为什么改成 PostgreSQL
 
-这个项目的典型负载是：**低频写入 + 读多写少**。抓取受 t.me 限流，通常每秒不到一个页面；搜索由 Bot/Web/API 触发，SQLite WAL 支持并发读。对个人或小团队（十万到百万级消息）来说，SQLite + FTS5 完全够用，本地测试搜索为毫秒级。
+- 并发读写、连接池、崩溃恢复和运维工具更成熟；抓取写入与 Bot/Web 查询互不阻塞
+- 全文检索使用 tsvector + GIN，中文继续使用 bigram token（"人工智能" 索引为 人工/工智/智能），支持短语相邻匹配和英文前缀
+- 后台统计、批量隐藏/删除、内容规则回溯等操作不再受 SQLite 单写者限制
+- 数据量增长后可以独立升级数据库容器/机器，应用代码不需要改
 
-可能出现瓶颈的场景：
+### 端口冲突如何处理
 
-- 消息量达到数百万以上，或频繁执行全量 FTS 重建/大批量删除
-- 需要多个应用实例、多个 worker 同时运行（SQLite 单写者，不适合水平扩展）
-- 大量并发写入（例如同时运行很多爬虫实例）
-- 磁盘空间：中文 bigram 索引会让数据库文件膨胀到原始文本的数倍
+- PostgreSQL 容器内部监听 5432，但**不映射到宿主机 5432**
+- 默认只绑定 127.0.0.1:55432（deploy.sh 安装时可以修改，脚本禁止 5432），宿主机自带的 PostgreSQL 完全不受影响
+- 应用容器通过 Docker 网络用 tgsearch-db:5432 连接，不依赖宿主机端口
+- 不要把数据库端口绑定到 0.0.0.0；需要远程管理时建议 SSH 隧道
 
-缓解方式：开启消息保留天数、限制频道数量和回填深度、定期执行后台的数据库优化，并监控仪表盘中的消息量和数据库大小。
+### 还能单容器吗
 
-### 使用 PostgreSQL 是不是更好？
+- **不能（合理方案）**：PostgreSQL 必须是独立容器或外部托管实例，所以现在是 app + postgres 两个容器
+- 把 PostgreSQL 塞进应用容器会导致镜像臃肿、升级/备份复杂、资源隔离差，不推荐
+- 如果使用外部托管 PostgreSQL，可以只跑 app 容器，但数据库仍不是单容器的一部分
 
-PostgreSQL 在高并发、多实例、复杂查询和运维工具方面通常更强，但**不是换一个数据库地址就能用**：
+### 性能与容量
 
-- 现有 schema、迁移、SQL 方言、连接/事务管理都需要改造
-- 全文检索需要改用 tsvector + 中文分词扩展（如 zhparser/pg_jieba），或者把搜索交给 Meilisearch/Elasticsearch；现在的中文 bigram FTS5 方案需要重写
-- 备份/恢复、测试和后台统计也要相应调整
+- 默认配置适合个人/小团队：抓取低频写入、搜索读多写少，GIN 索引下中文子串搜索通常毫秒级
+- 数据量到千万级或并发搜索很高时：增加 PostgreSQL 资源（shared_buffers/work_mem）、加只读副本，或把搜索交给 Meilisearch/Elasticsearch
+- 中文 bigram 索引会占用额外磁盘；用后台消息保留策略控制数据量，并监控仪表盘中的数据库大小
+- 仍建议单应用实例：内存调度器和 Bot 长轮询要求单进程；数据库可以独立扩展
 
-对本项目当前定位（单人/小团队、公开频道搜索、单机部署），SQLite 的零运维、单文件备份、单容器优势更明显。**当前版本不支持 PostgreSQL 模式。**
+### 从旧 SQLite 版本升级
 
-### 可以只用单容器吗？
-
-- **SQLite：可以，当前就是单容器。** 一个 tgsearch 容器 + 一个宿主机数据目录，deploy.sh 也是按单容器设计。
-- **PostgreSQL：合理方案下至少两个容器（app + postgres），或使用外部托管数据库。** 把 PostgreSQL 塞进同一个容器会导致镜像臃肿、升级困难、备份/资源隔离复杂，不推荐。
-
-### 未来扩展建议
-
-1. 继续用 SQLite：先做消息保留、控制频道数量、定期优化索引（当前后台已提供）
-2. 搜索压力大：增加 Meilisearch / Elasticsearch 容器，SQLite 保留业务数据（变成两个容器）
-3. 需要多实例或高并发写入：迁移 PostgreSQL（app + postgres，两个容器），并重做中文检索层
-
-监控建议：后台仪表盘查看抓取耗时、消息量、数据库大小；当 tgsearch.db 超过约 2-3 GB 或搜索 P95 明显变慢时，再评估迁移方案。
+本版本不提供 SQLite 自动迁移。如果旧实例已有数据，建议先在旧版本后台导出 JSONL/频道列表留档，再切换到 PostgreSQL 新部署；消息可通过重新抓取回填。
 
 ---
 
@@ -549,10 +570,10 @@ docker exec -it tgsearch python scripts/reset_password.py --username admin --ran
 t.me 对匿名预览有频率限制。并发与间隔设置过于激进会导致 429/502，反而更慢。建议保持并发 1-2、间隔 1000ms 以上。
 
 **Q：数据规模能撑多大？**
-单机 SQLite + FTS5 在几十万到百万级消息量可以正常工作。更大规模建议：
+PostgreSQL + tsvector/GIN 在百万到千万级消息下可以正常工作，具体取决于服务器 CPU/内存/磁盘和查询并发。更大规模建议：
 - 缩短消息保留天数（设置 → 索引与数据）
 - 限制频道数量与回填深度
-- 或自行把搜索层替换为 Meilisearch/Elasticsearch（搜索接口集中在 app/search.py）
+- 增加 PostgreSQL 资源，或把搜索层替换为 Meilisearch/Elasticsearch（搜索接口集中在 app/search.py）
 
 **Q：能抓群组/私聊/私密频道吗？**
 不能。本项目只索引 Telegram 主动公开的频道预览页，不涉及用户账号、不绕过任何访问控制。
@@ -566,25 +587,29 @@ t.me 对匿名预览有频率限制。并发与间隔设置过于激进会导致
 后台「系统设置 → 搜索与 Bot → 搜索词屏蔽」中每行填写一个词并保存，立即生效。支持普通关键词（包含即拦截）、re: 正则、exact: 精确整句匹配；Bot、内联模式和公开 API 会被拦截，Web 管理后台可继续搜索用于审核。注意它只拦截“搜索词”，不会删除已抓取内容；如果要过滤搜索结果或删除内容，请使用「结果过滤屏蔽词」或「过滤规则 / 内容管理」。
 
 **Q：部署脚本支持哪些操作？更新会不会丢数据？**
-支持安装、更新、卸载、查看状态/日志。更新前会用 Python sqlite3 在线备份数据库到 data/backups/pre-update-*.db，再拉取新镜像并重建容器；如果新版本健康检查失败会自动回滚到旧镜像。卸载时可以选择保留数据/配置，下次运行脚本可恢复安装。
+支持安装、更新应用、卸载、状态/日志。更新前会用 pg_dump 在线备份 PostgreSQL 到 data/backups/pre-update-*.sql，再拉取新应用镜像并重建应用容器；如果新版本健康检查失败会自动回滚旧应用镜像。卸载时可以选择保留数据库卷/配置，下次运行脚本可恢复安装。
 
 **Q：镜像必须自己编译吗？**
 不需要。推送代码或打 tag 后，GitHub Actions 会自动运行测试并构建多架构镜像推送到 GHCR；deploy.sh 直接 docker pull 现成镜像，服务器上不编译。前提是 Actions 已成功运行，且镜像包对服务器可见（Public 或 GHCR 登录）。
 
-**Q：为什么不用 PostgreSQL / 能单容器吗？**
-当前使用 SQLite（WAL + FTS5），项目是低频写入、读多写少，SQLite 在十万到百万级消息下足够且可以单容器部署。PostgreSQL 更适合多实例/高并发，但需要改 schema、SQL 和中文全文检索，并且合理部署至少需要 app + postgres 两个容器。详见「数据库与性能」章节。
+**Q：PostgreSQL 端口会不会和机器上已有的数据库冲突？**
+不会。数据库容器内部是 5432，但宿主机只映射到 127.0.0.1:55432（可在安装时修改，脚本禁止使用 5432），并且只监听本机回环地址。应用通过 Docker 网络访问 tgsearch-db:5432，不经过宿主机端口。详见「数据库与性能」章节。
+
+**Q：为什么是两个容器？能单容器吗？**
+应用和 PostgreSQL 分成两个容器：数据库可以独立升级/备份/扩资源，也不会把数据库塞进应用镜像。合理方案下不能用单容器同时跑 PostgreSQL；如果使用外部托管 PostgreSQL，可以只运行应用容器。
 
 **Q：如何防止抓取被 Telegram 限流？**
 后台「系统设置 → 抓取与调度」可调整并发数、请求间隔、单轮页数、历史回填页数；「频道管理」可为单个频道设置抓取周期与优先级。建议并发 1-2、间隔 1000ms 以上，并使用代理。系统内置指数退避与连续失败自动停用。
 
 **Q：Docker 下 bind mount 的 ./data 提示权限错误？**
-容器以 uid 10001 运行：
+应用容器以 uid 10001 运行：
 ~~~bash
 mkdir -p ./data && sudo chown -R 10001:10001 ./data
 ~~~
+PostgreSQL 使用独立命名卷 tgsearch-pgdata，不需要手动改权限。
 
 **Q：可以多副本/多 worker 部署吗？**
-不可以。SQLite 写入、内存调度器、Bot 长轮询都要求单进程。需要横向扩展时请拆分服务并更换数据库。
+不建议。内存调度器、Bot 长轮询和单实例抓取去重都要求单个应用实例；PostgreSQL 本身支持多连接，但不要直接启动多个应用副本同时抓取。需要横向扩展时请拆分抓取/搜索/Bot 服务。
 
 ---
 
@@ -607,7 +632,7 @@ app/                  FastAPI 应用
   services/           维护任务（保留策略、日志清理、优化）
   main.py             应用装配与生命周期
   config.py          环境变量 + 运行时设置
-  db.py              SQLite schema / WAL / FTS5
+  db.py              PostgreSQL schema / 连接池 / tsvector 索引维护
   search.py          分词、查询解析、搜索与摘要
   repositories.py    数据访问层
 deploy.sh             交互式 Docker 部署脚本（安装/更新/卸载/版本检测）

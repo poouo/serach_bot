@@ -9,7 +9,7 @@ Two actions are supported:
 
 Rules can be plain keywords (case-insensitive substring) or regular
 expressions. The compiled rule set is cached briefly so the crawler does not
-hit SQLite for every message.
+hit PostgreSQL for every message.
 """
 
 from __future__ import annotations

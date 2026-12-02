@@ -1,4 +1,4 @@
-import os, sys, json
+import os, sys
 from pathlib import Path
 sys.path.insert(0, os.getcwd())
 from app.crawler.parser import parse_channel_page

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from app.config import Settings
+from tests.conftest import TEST_DATABASE_URL
 from app.utils import hash_api_token, hash_password, new_api_token, verify_password
 from app.web.auth import AuthService
 
@@ -15,6 +16,7 @@ def _settings(tmp_path) -> Settings:
         admin_username="admin",
         admin_password="super-secret-password",
         bot_enabled=False,
+        database_url=TEST_DATABASE_URL,
     )
 
 

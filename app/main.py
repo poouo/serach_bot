@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import logging.handlers
+import os
 import time
 from contextlib import asynccontextmanager
 from typing import Any
@@ -82,7 +83,12 @@ def create_app(settings=None) -> FastAPI:
     settings.ensure_dirs()
     setup_logging(settings)
 
-    db = Database(settings.db_path)
+    db = Database(
+        settings.database_dsn,
+        min_size=settings.db_pool_min,
+        max_size=settings.db_pool_max,
+        connect_timeout=settings.db_connect_timeout,
+    )
     db.init()
     repo = Repo(db)
     runtime_defaults = dict(RUNTIME_DEFAULTS)
@@ -158,10 +164,9 @@ def create_app(settings=None) -> FastAPI:
             await maintenance.start()
             _seed_channels(ctx)
             logger.info(
-                "TG Search %s ready (data=%s, fts=%s, bot=%s)",
+                "TG Search %s ready (data=%s, db=postgresql, bot=%s)",
                 __version__,
                 settings.data_dir,
-                db.fts_available,
                 bool(bot and getattr(bot, "status", lambda: {})().get("running")),
             )
             yield
@@ -182,7 +187,7 @@ def create_app(settings=None) -> FastAPI:
         title=settings.app_name,
         description=(
             "无需 Telegram 用户账号的公开频道搜索引擎。"
-            "爬虫通过 t.me/s 公开预览建立本地 FTS5 索引，提供 Bot、Web 后台与 REST API。"
+            "爬虫通过 t.me/s 公开预览建立 PostgreSQL 全文索引，提供 Bot、Web 后台与 REST API。"
         ),
         version=__version__,
         lifespan=lifespan,
@@ -242,9 +247,10 @@ def create_app(settings=None) -> FastAPI:
             "version": __version__,
             "uptime": int(time.time()) - current.started_at,
             "database": {
+                "engine": "postgresql",
                 "messages": counts.get("messages", 0),
                 "channels": counts.get("channels", 0),
-                "fts": current.db.fts_available,
+                "connected": current.db.ping(),
             },
             "crawl": current.crawl.status() if current.crawl else {},
             "bot": _bot_health(current),
@@ -337,4 +343,9 @@ def _bot_health(ctx: AppContext) -> dict[str, Any]:
     return status
 
 
-app = create_app()
+if os.environ.get("TGSEARCH_NO_GLOBAL_APP") == "1":
+    # Tests import create_app and build isolated applications; skip the
+    # module-level production app so it does not touch the test database.
+    app = None  # type: ignore[assignment]
+else:
+    app = create_app()

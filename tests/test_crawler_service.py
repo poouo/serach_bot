@@ -12,6 +12,7 @@ from app.crawler.models import FetchPage
 from app.crawler.service import CrawlService
 from app.repositories import Repo
 from app.search import SearchService
+from tests.conftest import TEST_DATABASE_URL
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -52,6 +53,7 @@ def settings(tmp_path):
         crawl_enabled=False,
         crawl_delay_ms=0,
         display_tz="Asia/Shanghai",
+        database_url=TEST_DATABASE_URL,
     )
 
 

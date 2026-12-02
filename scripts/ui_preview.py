@@ -619,14 +619,14 @@ def sample_contexts() -> dict[str, dict]:
         "server": {
             "version": VERSION,
             "python": "3.13.0",
-            "sqlite": "3.45.1",
+            "database": "PostgreSQL 15",
             "data_dir": "E:\\tg_search_bot\\data",
             "db_size": 24641536,
             "base_url": "https://tgsearch.example.com",
             "display_tz": DISPLAY_TZ,
             "started_at": ts(days=3),
             "uptime": 3 * 86400 + 4 * 3600 + 12 * 60,
-            "fts": "FTS5 已启用",
+            "fts": "PostgreSQL tsvector/GIN 已启用",
         },
     }
 
@@ -636,12 +636,13 @@ def sample_contexts() -> dict[str, dict]:
             "size": 24641536,
             "counts": {"channels": 42, "messages": 128450, "users": 128, "discoveries": 22},
             "integrity": "ok",
-            "path": "E:\\tg_search_bot\\data\\tgsearch.db",
+            "path": "tgsearch-db:5432/tgsearch",
+            "engine": "PostgreSQL",
         },
         "backups": [
-            {"name": "tgsearch-20261202-113000.db", "size": 24576000, "created_at": ts(minutes=20)},
-            {"name": "tgsearch-20261201-220000.db", "size": 24123392, "created_at": ts(days=1)},
-            {"name": "tgsearch-20261130-120000.db", "size": 23900000, "created_at": ts(days=2)},
+            {"name": "tgsearch-20261202-113000.sql", "size": 24576000, "created_at": ts(minutes=20)},
+            {"name": "tgsearch-20261201-220000.sql", "size": 24123392, "created_at": ts(days=1)},
+            {"name": "tgsearch-20261130-120000.sql", "size": 23900000, "created_at": ts(days=2)},
         ],
     }
 

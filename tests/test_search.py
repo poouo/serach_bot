@@ -28,17 +28,16 @@ def test_parse_query_filters():
     assert "photo" in parsed.filters.media_types
     assert parsed.filters.after is not None
     assert "广告" in parsed.exclude_terms
-    assert parsed.fts_match
-    assert parsed.negative_fts is not None
-    assert "广告" in parsed.negative_fts
+    assert parsed.ts_query
+    assert "'ai':*" in parsed.ts_query
+    assert "'machine' <-> 'learning'" in parsed.ts_query
 
 
 def test_parse_query_negative_expression():
     parsed = parse_query("人工智能 -广告")
-    expression = parsed.fts_match or ""
-    negative = parsed.negative_fts or ""
-    assert "人工" in expression
-    assert "广告" in negative
+    expression = parsed.ts_query or ""
+    assert "'人工' <-> '工智' <-> '智能'" in expression
+    assert "广告" in parsed.exclude_terms
 
 
 def test_search_chinese_substring(db, runtime, repo, sample_channel):

@@ -6,7 +6,7 @@ Target: E:\tg_search_bot. Python 3.13 local dev, Python 3.12 in Docker. Use the 
 
     app/
       config.py          # Settings (env) + RuntimeSettings (DB-backed tunables)
-      db.py              # SQLite Database: schema, WAL, FTS5, query helpers
+      db.py              # PostgreSQL Database: schema, pool, tsvector/GIN helpers
       search.py          # tokenizer, query parser, SearchService
       repositories.py    # data access used by web/bot/crawler (owned by lead)
       crawler/
@@ -21,14 +21,15 @@ Target: E:\tg_search_bot. Python 3.13 local dev, Python 3.12 in Docker. Use the 
 
 ## Foundation contracts
 
-app.config.load_settings() -> Settings with fields: data_dir, db_path, bot_token,
-crawl_* tunables, display_tz, admin_username, admin_password, secret_key.
+app.config.load_settings() -> Settings with fields: data_dir, database_dsn (DB_* /
+DATABASE_URL), bot_token, crawl_* tunables, display_tz, admin_username,
+admin_password, secret_key.
 
 app.config.RuntimeSettings(db): get/get_int/get_bool/get_words/all/update.
 
-app.db.Database(path): init(), query(sql, params)->list[dict], query_one, scalar,
-execute, insert, transaction() (write transaction), fts_available, backup_to,
-rebuild_fts, table_counts.
+app.db.Database(dsn): init(), query(sql, params)->list[dict], query_one, scalar,
+execute, insert, transaction() (write transaction), iter_rows, analyze,
+rebuild_fts, table_counts, size_bytes, integrity_check.
 
 app.search.SearchService(db, runtime, display_tz=...).search(query, page=1,
 per_page=20, sort=None, channel=None, media=None, source='web', user_id=None,

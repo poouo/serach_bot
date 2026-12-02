@@ -143,7 +143,7 @@ settings: current raw dict
 bot_status: {configured:bool, enabled:bool, running:bool, username:str,
   webhook_url:str, note:str}
 tokens: [{id,name,prefix,created_at,last_used_at,request_count,enabled}]
-server: {version,python,sqlite,data_dir,db_size,base_url,display_tz,uptime,
+server: {version,python,database,data_dir,db_size,base_url,display_tz,uptime,
   started_at}
 crawl_status
 Form saves all runtime settings -> POST /api/admin/settings {values:{...}}

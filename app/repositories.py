@@ -100,7 +100,7 @@ class ChannelRepo:
         return _row(self.db.query_one("SELECT * FROM channels WHERE id = ?", (channel_id,)))
 
     def get_by_username(self, username: str) -> dict[str, Any] | None:
-        return _row(self.db.query_one("SELECT * FROM channels WHERE username = ? COLLATE NOCASE", (username,)))
+        return _row(self.db.query_one("SELECT * FROM channels WHERE lower(username) = lower(?)", (username,)))
 
     def update(self, channel_id: int, **fields: Any) -> None:
         updates = {key: value for key, value in fields.items() if key in CHANNEL_EDITABLE}
@@ -133,7 +133,7 @@ class ChannelRepo:
         params: list[Any] = []
         if q:
             like = "%" + q.strip() + "%"
-            where.append("(username LIKE ? OR title LIKE ? OR tags LIKE ?)")
+            where.append("(username ILIKE ? OR title ILIKE ? OR tags ILIKE ?)")
             params.extend([like, like, like])
         if status:
             where.append("status = ?")
@@ -148,7 +148,7 @@ class ChannelRepo:
             "priority": "priority DESC, message_count DESC, id ASC",
             "messages": "message_count DESC, id ASC",
             "recent": "COALESCE(last_crawl_at, 0) DESC, id DESC",
-            "username": "username COLLATE NOCASE ASC",
+            "username": "lower(username) ASC",
             "added": "id DESC",
         }.get(sort, "priority DESC, message_count DESC, id ASC")
         sql = "SELECT * FROM channels"
@@ -169,7 +169,7 @@ class ChannelRepo:
         params: list[Any] = []
         if q:
             like = "%" + q.strip() + "%"
-            where.append("(username LIKE ? OR title LIKE ? OR tags LIKE ?)")
+            where.append("(username ILIKE ? OR title ILIKE ? OR tags ILIKE ?)")
             params.extend([like, like, like])
         if status:
             where.append("status = ?")
@@ -261,7 +261,7 @@ class ChannelRepo:
         self.db.execute(
             "UPDATE channels SET last_crawl_at = ?, next_crawl_at = ?, status = ?, "
             "last_error = ?, error_count = error_count + 1, "
-            "enabled = CASE WHEN ? THEN 0 ELSE enabled END, updated_at = ? WHERE id = ?",
+            "enabled = CASE WHEN ? = 1 THEN 0 ELSE enabled END, updated_at = ? WHERE id = ?",
             (now, next_crawl_at, status, truncate(error, 500) + suffix, 1 if auto_disable else 0, now, channel_id),
         )
 
@@ -337,12 +337,12 @@ def _message_filter_sql(
         escaped = q.strip().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         like = "%" + escaped + "%"
         clauses.append(
-            "(m.text LIKE ? ESCAPE '\\' OR m.link_title LIKE ? ESCAPE '\\' "
-            "OR m.link_description LIKE ? ESCAPE '\\')"
+            "(m.text ILIKE ? ESCAPE '\\' OR m.link_title ILIKE ? ESCAPE '\\' "
+            "OR m.link_description ILIKE ? ESCAPE '\\')"
         )
         params.extend([like, like, like])
     if channel:
-        clauses.append("c.username = ? COLLATE NOCASE")
+        clauses.append("lower(c.username) = lower(?)")
         params.append(channel.strip().lstrip("@"))
     if media:
         if media == "text":
@@ -761,11 +761,11 @@ class MessageRepo:
     ) -> list[dict[str, Any]]:
         column = column if column in {"ingested_at", "posted_at"} else "ingested_at"
         since = now_ts() - days * 86400
-        modifier = ("%+d seconds" % tz_offset_seconds)
         rows = self.db.query(
-            "SELECT strftime('%Y-%m-%d', " + column + ", 'unixepoch', ?) AS day, COUNT(*) AS c "
+            "SELECT to_char((to_timestamp(" + column + ") AT TIME ZONE 'UTC') "
+            "+ (? * interval '1 second'), 'YYYY-MM-DD') AS day, COUNT(*) AS c "
             "FROM messages WHERE " + column + " >= ? GROUP BY day ORDER BY day ASC",
-            (modifier, since),
+            (tz_offset_seconds, since),
         )
         return [{"day": row["day"], "count": row["c"]} for row in rows]
 
@@ -849,7 +849,7 @@ class UserRepo:
         params: list[Any] = []
         if q:
             like = "%" + q + "%"
-            where.append("(username LIKE ? OR first_name LIKE ? OR CAST(telegram_id AS TEXT) LIKE ?)")
+            where.append("(username ILIKE ? OR first_name ILIKE ? OR CAST(telegram_id AS TEXT) LIKE ?)")
             params.extend([like, like, like])
         sql = "SELECT * FROM users"
         if where:
@@ -870,7 +870,7 @@ class AdminRepo:
         self.db = db
 
     def get(self, username: str) -> dict[str, Any] | None:
-        return _row(self.db.query_one("SELECT * FROM admins WHERE username = ? COLLATE NOCASE", (username,)))
+        return _row(self.db.query_one("SELECT * FROM admins WHERE lower(username) = lower(?)", (username,)))
 
     def ensure(self, username: str, password_hash: str) -> None:
         now = now_ts()
@@ -882,13 +882,13 @@ class AdminRepo:
 
     def set_password(self, username: str, password_hash: str) -> None:
         self.db.execute(
-            "UPDATE admins SET password_hash = ?, updated_at = ? WHERE username = ? COLLATE NOCASE",
+            "UPDATE admins SET password_hash = ?, updated_at = ? WHERE lower(username) = lower(?)",
             (password_hash, now_ts(), username),
         )
 
     def touch_login(self, username: str) -> None:
         self.db.execute(
-            "UPDATE admins SET last_login_at = ? WHERE username = ? COLLATE NOCASE", (now_ts(), username)
+            "UPDATE admins SET last_login_at = ? WHERE lower(username) = lower(?)", (now_ts(), username)
         )
 
 
@@ -972,10 +972,10 @@ class DiscoveryRepo:
         for username in usernames:
             if not username:
                 continue
-            existing = self.db.query_one("SELECT username FROM discoveries WHERE username = ? COLLATE NOCASE", (username,))
+            existing = self.db.query_one("SELECT username FROM discoveries WHERE lower(username) = lower(?)", (username,))
             if existing:
                 self.db.execute(
-                    "UPDATE discoveries SET seen_count = seen_count + 1, last_seen_at = ? WHERE username = ? COLLATE NOCASE",
+                    "UPDATE discoveries SET seen_count = seen_count + 1, last_seen_at = ? WHERE lower(username) = lower(?)",
                     (now, username),
                 )
             else:
@@ -994,7 +994,7 @@ class DiscoveryRepo:
             where.append("status = ?")
             params.append(status)
         if q:
-            where.append("username LIKE ?")
+            where.append("username ILIKE ?")
             params.append("%" + q + "%")
         sql = "SELECT * FROM discoveries"
         if where:
@@ -1009,7 +1009,7 @@ class DiscoveryRepo:
 
     def set_status(self, username: str, status: str, channel_id: int | None = None) -> None:
         self.db.execute(
-            "UPDATE discoveries SET status = ?, channel_id = COALESCE(?, channel_id) WHERE username = ? COLLATE NOCASE",
+            "UPDATE discoveries SET status = ?, channel_id = COALESCE(?, channel_id) WHERE lower(username) = lower(?)",
             (status, channel_id, username),
         )
 
@@ -1107,7 +1107,7 @@ class SavedSearchRepo:
 
     def remove(self, user_id: int, keyword: str) -> bool:
         cursor = self.db.execute(
-            "DELETE FROM saved_searches WHERE user_id = ? AND keyword = ? COLLATE NOCASE", (user_id, keyword)
+            "DELETE FROM saved_searches WHERE user_id = ? AND lower(keyword) = lower(?)", (user_id, keyword)
         )
         return cursor.rowcount > 0
 

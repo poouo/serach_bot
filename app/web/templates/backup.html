@@ -19,7 +19,7 @@
     <article class="stat-card tone-teal">
       <div class="stat-card__top"><span class="stat-card__icon">{{ icon('database', 17) }}</span>数据库大小</div>
       <p class="stat-card__value">{{ fmt_bytes(db_info.size|default(0)) }}</p>
-      <p class="stat-card__foot">SQLite · WAL 模式</p>
+      <p class="stat-card__foot">PostgreSQL · 独立数据库容器</p>
     </article>
     <article class="stat-card tone-green">
       <div class="stat-card__top"><span class="stat-card__icon">{{ icon('send', 17) }}</span>频道</div>
@@ -41,7 +41,7 @@
       <p class="stat-card__value" style="font-size: 20px;">
         {% if db_info.integrity in ['ok', 'OK', 'ok（通过）'] %}{{ badge('正常', 'success', true) }}{% elif db_info.integrity %}{{ badge(db_info.integrity, 'warn', true) }}{% else %}{{ badge('未知', 'muted', true) }}{% endif %}
       </p>
-      <p class="stat-card__foot">PRAGMA quick_check</p>
+      <p class="stat-card__foot">pg_database_size / 连接检查</p>
     </article>
   </section>
 
@@ -73,7 +73,7 @@
       <div class="empty-state">
         <span class="empty-state__icon">{{ icon('archive', 24) }}</span>
         <p class="empty-state__title">还没有备份快照</p>
-        <p class="empty-state__desc">创建快照会使用 SQLite 在线备份接口安全复制当前数据库，建议在维护操作前执行。</p>
+        <p class="empty-state__desc">创建快照会通过 pg_dump 导出当前 PostgreSQL 数据库，建议在维护操作前执行。</p>
         <button type="button" class="btn btn--primary btn--sm" data-action="backup-create">{{ icon('archive', 15) }}创建快照</button>
       </div>
       {% endif %}
@@ -91,7 +91,7 @@
       </div>
       <div class="card__body">
         <div class="stack stack--sm">
-          <a class="quick-action" href="/api/admin/backup/download"><span class="quick-action__icon">{{ icon('database', 16) }}</span><span>下载当前数据库<small>完整 SQLite 数据库文件</small></span>{{ icon('download', 15) }}</a>
+          <a class="quick-action" href="/api/admin/backup/download"><span class="quick-action__icon">{{ icon('database', 16) }}</span><span>下载当前数据库<small>完整 PostgreSQL SQL 转储</small></span>{{ icon('download', 15) }}</a>
           <a class="quick-action" href="/api/admin/export/channels"><span class="quick-action__icon">{{ icon('send', 16) }}</span><span>导出频道列表<small>JSON：用户名、标签、优先级、间隔</small></span>{{ icon('download', 15) }}</a>
           <a class="quick-action" href="/api/admin/export/messages?limit=10000"><span class="quick-action__icon">{{ icon('message', 16) }}</span><span>导出消息 JSONL<small>最多 10000 条，每行一条 JSON</small></span>{{ icon('download', 15) }}</a>
           <a class="quick-action" href="/docs" target="_blank" rel="noopener"><span class="quick-action__icon">{{ icon('terminal', 16) }}</span><span>开放 API 文档<small>搜索、频道与统计接口</small></span>{{ icon('external-link', 15) }}</a>
@@ -141,7 +141,7 @@
             <button type="button" class="btn btn--secondary btn--xs" data-action="maintenance" data-mode="optimize">{{ icon('zap', 13) }}执行</button>
           </div>
           <div class="row row--between">
-            <div class="truncate"><p class="strong text-sm">重建全文索引</p><p class="text-xs text-muted">重新生成 FTS5 索引，修复搜索异常</p></div>
+            <div class="truncate"><p class="strong text-sm">重建全文索引</p><p class="text-xs text-muted">重建 tsvector/GIN 全文索引，修复搜索异常</p></div>
             <button type="button" class="btn btn--secondary btn--xs" data-action="maintenance" data-mode="rebuild_fts">{{ icon('refresh', 13) }}执行</button>
           </div>
           <div class="row row--between">

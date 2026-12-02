@@ -27,7 +27,7 @@ async def main() -> int:
         crawl_retries=2,
         display_tz="Asia/Shanghai",
     )
-    db = Database(settings.db_path)
+    db = Database(settings.database_dsn, min_size=1, max_size=4)
     db.init()
     repo = Repo(db)
     runtime = RuntimeSettings(db)

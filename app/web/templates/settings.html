@@ -190,7 +190,7 @@
       <dl class="info-grid">
         <div class="info-item"><dt>应用版本</dt><dd>v{{ server.version|default(version|default('1.0.0')) }}</dd></div>
         <div class="info-item"><dt>Python</dt><dd>{{ server.python|default('—') }}</dd></div>
-        <div class="info-item"><dt>SQLite</dt><dd>{{ server.sqlite|default('—') }}</dd></div>
+        <div class="info-item"><dt>数据库</dt><dd>{{ server.database|default('PostgreSQL') }}</dd></div>
         <div class="info-item"><dt>数据库大小</dt><dd>{{ fmt_bytes(server.db_size|default(0)) }}</dd></div>
         <div class="info-item"><dt>时区</dt><dd>{{ server.display_tz|default(display_tz|default('Asia/Shanghai')) }}</dd></div>
         <div class="info-item"><dt>访问地址</dt><dd>{% if server.base_url %}<span class="text-mono">{{ server.base_url }}</span>{% else %}未配置 BASE_URL{% endif %}</dd></div>
@@ -198,7 +198,7 @@
         <div class="info-item"><dt>运行时长</dt><dd>{% if server.uptime is number and server.uptime is not none %}{% set total_seconds = server.uptime|int %}{% if total_seconds >= 86400 %}{{ total_seconds // 86400 }} 天 {{ (total_seconds % 86400) // 3600 }} 小时{% elif total_seconds >= 3600 %}{{ total_seconds // 3600 }} 小时 {{ (total_seconds % 3600) // 60 }} 分钟{% else %}{{ total_seconds // 60 }} 分钟{% endif %}{% else %}{{ server.uptime|default('—') }}{% endif %}</dd></div>
         <div class="info-item" style="grid-column: 1 / -1;"><dt>数据目录</dt><dd><code>{{ server.data_dir|default('—') }}</code></dd></div>
       </dl>
-      <div class="form-note mt-2">{{ icon('info', 15) }}<span>数据目录包含 SQLite 数据库、备份快照与日志文件，请纳入定期备份。</span></div>
+      <div class="form-note mt-2">{{ icon('info', 15) }}<span>PostgreSQL 数据保存在独立数据卷中；数据目录包含备份转储与日志文件，请纳入定期备份。</span></div>
     </div>
   </section>
 </div>

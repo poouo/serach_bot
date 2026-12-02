@@ -5,12 +5,17 @@ from __future__ import annotations
 import asyncio
 import html
 import json
+import os
 import re
+import shutil
+import subprocess
 import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 from zoneinfo import ZoneInfo
+
+from psycopg.conninfo import conninfo_to_dict
 
 from fastapi import APIRouter, Depends, HTTPException, Query, Request
 from fastapi.responses import FileResponse, Response, StreamingResponse
@@ -707,7 +712,7 @@ def create_api_router(ctx) -> APIRouter:
         if name:
             safe_name = Path(name).name
             path = ctx.settings.backup_dir / safe_name
-            if not path.exists() or not path.name.endswith(".db"):
+            if not path.exists() or not path.name.endswith(".sql"):
                 raise HTTPException(status_code=404, detail="备份文件不存在")
         else:
             path = await asyncio.to_thread(_create_backup, ctx)
@@ -738,7 +743,7 @@ def create_api_router(ctx) -> APIRouter:
             where: list[str] = []
             params: list[Any] = []
             if channel:
-                where.append("c.username = ? COLLATE NOCASE")
+                where.append("lower(c.username) = lower(?)")
                 params.append(channel.lstrip("@"))
             sql = (
                 "SELECT m.id, m.msg_id, m.posted_at, m.text, m.media_type, m.media_url, "
@@ -749,15 +754,10 @@ def create_api_router(ctx) -> APIRouter:
                 sql += " WHERE " + " AND ".join(where)
             sql += " ORDER BY m.id ASC LIMIT ?"
             params.append(limit)
-            cursor = ctx.db.conn.execute(sql, params)
-            while True:
-                batch = cursor.fetchmany(500)
-                if not batch:
-                    break
-                for row in batch:
-                    item = dict(row)
-                    item["url"] = message_url(item["channel_username"], item["msg_id"])
-                    yield json.dumps(item, ensure_ascii=False) + "\n"
+            for row in ctx.db.iter_rows(sql, params, batch_size=500):
+                item = dict(row)
+                item["url"] = message_url(item["channel_username"], item["msg_id"])
+                yield json.dumps(item, ensure_ascii=False) + "\n"
 
         filename = "tgsearch-messages-" + time.strftime("%Y%m%d") + ".jsonl"
         return StreamingResponse(
@@ -913,7 +913,7 @@ def _strip_tags(value: str) -> str:
 
 def _run_maintenance(ctx, action: str) -> dict[str, Any]:
     if action == "optimize":
-        ctx.db.execute("PRAGMA optimize")
+        ctx.db.analyze()
         ctx.db.optimize_fts()
         return {"ok": True, "action": action}
     if action == "rebuild_fts":
@@ -931,10 +931,10 @@ def _run_maintenance(ctx, action: str) -> dict[str, Any]:
         deleted = ctx.repo.messages.delete_older_than(int(time.time()) - days * 86400)
         return {"ok": True, "action": action, "deleted": deleted}
     if action == "checkpoint":
-        result = ctx.db.conn.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-        return {"ok": True, "action": action, "result": list(result) if result else []}
+        ctx.db.analyze()
+        return {"ok": True, "action": action, "result": "PostgreSQL 自动检查点，已刷新统计信息"}
     if action == "vacuum":
-        ctx.db.execute("VACUUM")
+        ctx.db.vacuum()
         return {"ok": True, "action": action}
     if action == "backup":
         path = _create_backup(ctx)
@@ -1015,10 +1015,36 @@ def _apply_content_rules(ctx, *, max_messages: int = 100000) -> dict[str, Any]:
 
 
 def _create_backup(ctx) -> Path:
+    dump_binary = shutil.which("pg_dump")
+    if not dump_binary:
+        raise RuntimeError("pg_dump 未安装，无法创建 PostgreSQL 备份")
+    ctx.settings.ensure_dirs()
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    destination = ctx.settings.backup_dir / ("tgsearch-" + stamp + ".db")
+    destination = ctx.settings.backup_dir / ("tgsearch-" + stamp + ".sql")
     suffix = 1
     while destination.exists():
-        destination = ctx.settings.backup_dir / ("tgsearch-" + stamp + "-" + str(suffix) + ".db")
+        destination = ctx.settings.backup_dir / ("tgsearch-" + stamp + "-" + str(suffix) + ".sql")
         suffix += 1
-    return ctx.db.backup_to(destination)
+    params = conninfo_to_dict(ctx.settings.database_dsn)
+    env = os.environ.copy()
+    if params.get("password"):
+        env["PGPASSWORD"] = str(params["password"])
+    command = [
+        dump_binary,
+        "--no-owner",
+        "--no-privileges",
+        "--clean",
+        "--if-exists",
+        "-h",
+        str(params.get("host") or "127.0.0.1"),
+        "-p",
+        str(params.get("port") or 5432),
+        "-U",
+        str(params.get("user") or "tgsearch"),
+        "-d",
+        str(params.get("dbname") or "tgsearch"),
+        "-f",
+        str(destination),
+    ]
+    subprocess.run(command, check=True, env=env, capture_output=True, timeout=900)
+    return destination

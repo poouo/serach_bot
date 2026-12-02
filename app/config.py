@@ -1,7 +1,7 @@
 """Application configuration.
 
 Environment variables are the bootstrap source of truth. A subset of tunables
-lives in the settings SQLite table so they can be edited from the web panel at
+lives in the settings database table so they can be edited from the web panel at
 runtime (see RuntimeSettings).
 """
 
@@ -147,12 +147,33 @@ class Settings:
     crawl_proxy: str = ""
     crawl_user_agent: str = DEFAULT_USER_AGENT
 
+    database_url: str = ""
+    db_host: str = "127.0.0.1"
+    db_port: int = 55432
+    db_name: str = "tgsearch"
+    db_user: str = "tgsearch"
+    db_password: str = ""
+    db_sslmode: str = ""
+    db_pool_min: int = 1
+    db_pool_max: int = 10
+    db_connect_timeout: int = 60
+
     seed_channels: str = ""
     trust_proxy_headers: bool = False
 
     @property
-    def db_path(self) -> Path:
-        return self.data_dir / "tgsearch.db"
+    def database_dsn(self) -> str:
+        if self.database_url:
+            return self.database_url
+        from urllib.parse import quote
+
+        auth = quote(self.db_user, safe="")
+        if self.db_password:
+            auth += ":" + quote(self.db_password, safe="")
+        dsn = "postgresql://" + auth + "@" + self.db_host + ":" + str(self.db_port) + "/" + quote(self.db_name, safe="")
+        if self.db_sslmode:
+            dsn += "?sslmode=" + quote(self.db_sslmode, safe="")
+        return dsn
 
     @property
     def backup_dir(self) -> Path:
@@ -226,6 +247,16 @@ def load_settings() -> Settings:
         crawl_history_pages_per_run=_env_int("CRAWL_HISTORY_PAGES_PER_RUN", 1),
         crawl_proxy=_env_str("CRAWL_PROXY"),
         crawl_user_agent=_env_str("CRAWL_USER_AGENT") or DEFAULT_USER_AGENT,
+        database_url=_env_str("DATABASE_URL"),
+        db_host=_env_str("DB_HOST", "127.0.0.1") or "127.0.0.1",
+        db_port=_env_int("DB_PORT", 55432),
+        db_name=_env_str("DB_NAME", "tgsearch") or "tgsearch",
+        db_user=_env_str("DB_USER", "tgsearch") or "tgsearch",
+        db_password=_env_str("DB_PASSWORD"),
+        db_sslmode=_env_str("DB_SSLMODE"),
+        db_pool_min=_env_int("DB_POOL_MIN", 1),
+        db_pool_max=_env_int("DB_POOL_MAX", 10),
+        db_connect_timeout=_env_int("DB_CONNECT_TIMEOUT", 60),
         seed_channels=_env_str("SEED_CHANNELS"),
         trust_proxy_headers=_env_bool("TRUST_PROXY_HEADERS", False),
     )

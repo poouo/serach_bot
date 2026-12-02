@@ -50,7 +50,7 @@ HASHTAGS = "科技,AI,电影,资源"
 
 def main() -> int:
     settings = load_settings()
-    db = Database(settings.db_path)
+    db = Database(settings.database_dsn, min_size=1, max_size=4)
     db.init()
     repo = Repo(db)
     now = int(time.time())
