@@ -27,6 +27,7 @@
 **搜索**
 - PostgreSQL 全文索引（tsvector + GIN），中文沿用 bigram 分词（"人工智能"、"智能" 都能搜到），英文按单词/前缀匹配
 - 支持精确短语、排除词、频道过滤、时间过滤、媒体类型过滤、浏览量过滤、排序和分页
+- 跨频道内容去重：正文、媒体、链接完全一致时只展示一条；有任何差异都不合并，可在系统设置关闭
 - 搜索结果高亮、摘要、原消息链接、频道信息、媒体预览字段
 - 性能足够个人/小团队使用：十万级消息通常毫秒到百毫秒级返回
 
@@ -127,10 +128,10 @@ ghcr.io/poouo/serach_bot:latest
 curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/main/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
-如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.7.0`：
+如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.7.1`：
 
 ~~~bash
-curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.7.0/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
+curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.7.1/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
 > 不要使用 `curl ... | sudo bash`：安装脚本有交互菜单，管道方式会读不到终端输入。请先下载到 /tmp 再执行，或者 clone 后运行。
@@ -256,7 +257,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
 
 ## 版本、镜像与更新
 
-- 当前版本：应用 1.7.0，部署脚本 2.3.0
+- 当前版本：应用 1.7.1，部署脚本 2.3.0
 - GitHub Actions 工作流：.github/workflows/docker.yml
 - 构建平台：linux/amd64 与 linux/arm64（Docker Buildx + QEMU）
 - 镜像标签规则：
@@ -270,7 +271,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
   3. git push origin main --tags
   4. Actions 自动构建并推送镜像；服务器上执行 sudo bash deploy.sh 选择「更新」，按提示输入目标标签即可
 - 镜像地址：ghcr.io/poouo/serach_bot
-- 当前正式版本标签：1.7.0；部署/更新时可在脚本中输入 1.7.0 固定版本，默认使用 latest 跟随最新构建
+- 当前正式版本标签：1.7.1；部署/更新时可在脚本中输入 1.7.1 固定版本，默认使用 latest 跟随最新构建
 - 如果镜像包默认是私有的：到 GitHub 个人/组织 Packages 页面把包设为 Public，或在服务器上 docker login ghcr.io（脚本会在拉取失败时提示）
 
 ## GitHub Actions 自动构建镜像
@@ -379,7 +380,7 @@ pytest -q
 
 ### 运行时设置（后台「系统设置」直接修改，立即生效）
 
-抓取并发/间隔/超时/回填页数/退避、频道发现与自动递归添加阈值/每日上限、消息保留天数、搜索统计开关、全局屏蔽词、Bot 每页条数、Bot 限流、订阅提醒开关与每日上限、Web 搜索每页条数等。具体见后台设置页。
+抓取并发/间隔/超时/回填页数/退避、频道发现与自动递归添加阈值/每日上限、消息保留天数、搜索统计开关、全局屏蔽词、跨频道内容去重、Bot 每页条数、Bot 限流、订阅提醒开关与每日上限、Web 搜索每页条数等。具体见后台设置页。
 
 ---
 

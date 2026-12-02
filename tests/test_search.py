@@ -86,6 +86,22 @@ def test_search_filters(db, runtime, repo, sample_channel):
     assert video["items"][0]["duration_seconds"] == 65
 
 
+def test_search_dedupes_exactly_identical_cross_channel_content(db, runtime, repo, sample_channel):
+    other, _ = repo.channels.add("other_channel")
+    third, _ = repo.channels.add("third_channel")
+    add_message(repo, sample_channel["id"], 1, "跨频道重复内容")
+    add_message(repo, other["id"], 2, "跨频道重复内容")
+    add_message(repo, third["id"], 3, "跨频道重复内容", media_type="photo")
+    service = SearchService(db, runtime, display_tz="Asia/Shanghai")
+    deduped = service.search("跨频道", per_page=10)
+    assert deduped["total"] == 2
+    assert len(deduped["items"]) == 2
+    # Any content/media difference keeps a separate result.
+    runtime.update({"cross_channel_dedupe": "0"})
+    all_rows = service.search("跨频道", per_page=10)
+    assert all_rows["total"] == 3
+
+
 def test_search_channel_filter_and_sort(db, runtime, repo, sample_channel):
     channel_id = sample_channel["id"]
     now = int(time.time())

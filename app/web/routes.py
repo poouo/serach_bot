@@ -64,6 +64,7 @@ GROUP_DEFS = [
             "blocked_search_terms",
             "web_search_page_size",
             "max_search_query_length",
+            "cross_channel_dedupe",
         ],
     ),
 ]

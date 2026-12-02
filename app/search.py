@@ -534,6 +534,8 @@ class SearchService:
         base = "FROM messages m JOIN channels c ON c.id = m.channel_id"
         where_sql = (" WHERE " + " AND ".join("(" + clause + ")" for clause in where)) if where else ""
 
+        dedupe = self.runtime.get_bool("cross_channel_dedupe", True)
+        content_key = _content_key_sql() if dedupe else ""
         if ts_query:
             from_sql = (
                 "FROM messages m JOIN channels c ON c.id = m.channel_id "
@@ -543,19 +545,48 @@ class SearchService:
             if where:
                 match_sql += " AND " + " AND ".join("(" + clause + ")" for clause in where)
             query_params: list[Any] = [ts_query] + params
-            count_sql = "SELECT COUNT(*) " + from_sql + " WHERE " + match_sql
+            rank_expr = "ts_rank_cd(m.search_vector, q.tsq)"
+            if dedupe:
+                count_sql = "SELECT COUNT(DISTINCT " + content_key + ") " + from_sql + " WHERE " + match_sql
+                representative = _representative_order(parsed.filters.sort, has_rank=True)
+                inner_sql = (
+                    "SELECT " + BASE_COLUMNS + ", " + rank_expr + " AS rank, "
+                    "ROW_NUMBER() OVER (PARTITION BY " + content_key + " ORDER BY " + representative + ") AS dedupe_rank "
+                    + from_sql + " WHERE " + match_sql
+                )
+                order_sql = _dedupe_outer_order(parsed.filters.sort, has_rank=True)
+                select_sql = (
+                    "SELECT * FROM (" + inner_sql + ") ranked WHERE dedupe_rank = 1 "
+                    + order_sql + " LIMIT ? OFFSET ?"
+                )
+            else:
+                count_sql = "SELECT COUNT(*) " + from_sql + " WHERE " + match_sql
+                order_sql = _order_clause(parsed.filters.sort, has_rank=True)
+                select_sql = (
+                    "SELECT " + BASE_COLUMNS + ", " + rank_expr + " AS rank "
+                    + from_sql + " WHERE " + match_sql + order_sql + " LIMIT ? OFFSET ?"
+                )
             total = int(self.db.scalar(count_sql, query_params, default=0) or 0)
-            order_sql = _order_clause(parsed.filters.sort, has_rank=True)
-            select_sql = (
-                "SELECT " + BASE_COLUMNS + ", ts_rank_cd(m.search_vector, q.tsq) AS rank "
-                + from_sql + " WHERE " + match_sql + order_sql + " LIMIT ? OFFSET ?"
-            )
             rows = self.db.query(select_sql, query_params + [per_page, (page - 1) * per_page])
         else:
-            count_sql = "SELECT COUNT(*) " + base + where_sql
+            if dedupe:
+                count_sql = "SELECT COUNT(DISTINCT " + content_key + ") " + base + where_sql
+                representative = _representative_order(parsed.filters.sort, has_rank=False)
+                inner_sql = (
+                    "SELECT " + BASE_COLUMNS + ", "
+                    "ROW_NUMBER() OVER (PARTITION BY " + content_key + " ORDER BY " + representative + ") AS dedupe_rank "
+                    + base + where_sql
+                )
+                order_sql = _dedupe_outer_order(parsed.filters.sort, has_rank=False)
+                select_sql = (
+                    "SELECT * FROM (" + inner_sql + ") ranked WHERE dedupe_rank = 1 "
+                    + order_sql + " LIMIT ? OFFSET ?"
+                )
+            else:
+                count_sql = "SELECT COUNT(*) " + base + where_sql
+                order_sql = _order_clause(parsed.filters.sort, has_rank=False)
+                select_sql = "SELECT " + BASE_COLUMNS + " " + base + where_sql + order_sql + " LIMIT ? OFFSET ?"
             total = int(self.db.scalar(count_sql, params, default=0) or 0)
-            order_sql = _order_clause(parsed.filters.sort, has_rank=False)
-            select_sql = "SELECT " + BASE_COLUMNS + " " + base + where_sql + order_sql + " LIMIT ? OFFSET ?"
             rows = self.db.query(select_sql, params + [per_page, (page - 1) * per_page])
 
         items = []
@@ -565,6 +596,7 @@ class SearchService:
             item["snippet_html"] = snippet
             item["url"] = "https://t.me/" + row["channel_username"] + "/" + str(row["msg_id"])
             item.pop("search_tokens", None)
+            item.pop("dedupe_rank", None)
             items.append(item)
 
         took_ms = int((time.perf_counter() - started) * 1000)
@@ -655,6 +687,42 @@ class SearchService:
                     counts[tag] = counts.get(tag, 0) + 1
         top = sorted(counts.items(), key=lambda item: item[1], reverse=True)[:limit]
         return [{"tag": tag, "count": count} for tag, count in top]
+
+
+def _content_key_sql() -> str:
+    """SQL expression identifying *exactly* identical message content.
+
+    Text is compared byte-for-byte after the database stores it; media type,
+    media URL and link preview fields are included so a post that merely has
+    the same caption but different media/link is not merged.
+    """
+    return (
+        "CASE WHEN m.text = '' AND COALESCE(m.media_url, '') = '' AND COALESCE(m.link_url, '') = '' "
+        "THEN 'id:' || m.id "
+        "ELSE md5(m.text || chr(31) || COALESCE(m.media_type, '') || chr(31) || "
+        "COALESCE(m.media_url, '') || chr(31) || COALESCE(m.link_url, '') || chr(31) || "
+        "COALESCE(m.link_title, '') || chr(31) || COALESCE(m.link_description, '')) END"
+    )
+
+
+def _representative_order(sort: str, *, has_rank: bool) -> str:
+    if sort == "newest":
+        return "m.posted_at DESC, m.id DESC"
+    if sort == "oldest":
+        return "m.posted_at ASC, m.id ASC"
+    if has_rank:
+        return "ts_rank_cd(m.search_vector, q.tsq) DESC, m.posted_at DESC, m.id DESC"
+    return "m.posted_at DESC, m.id DESC"
+
+
+def _dedupe_outer_order(sort: str, *, has_rank: bool) -> str:
+    if sort == "newest":
+        return " ORDER BY posted_at DESC, id DESC"
+    if sort == "oldest":
+        return " ORDER BY posted_at ASC, id ASC"
+    if has_rank:
+        return " ORDER BY rank DESC, posted_at DESC"
+    return " ORDER BY posted_at DESC, id DESC"
 
 
 def _order_clause(sort: str, *, has_rank: bool) -> str:

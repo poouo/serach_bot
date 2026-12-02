@@ -60,6 +60,7 @@ RUNTIME_DEFAULTS: dict[str, str] = {
     "blocked_search_terms": "",
     "web_search_page_size": "20",
     "max_search_query_length": "128",
+    "cross_channel_dedupe": "1",
 }
 
 RUNTIME_SETTING_META: dict[str, dict[str, str]] = {
@@ -97,6 +98,11 @@ RUNTIME_SETTING_META: dict[str, dict[str, str]] = {
     },
     "web_search_page_size": {"type": "int", "label": "Web 搜索每页结果数", "min": "5", "max": "100"},
     "max_search_query_length": {"type": "int", "label": "搜索词最大长度", "min": "16", "max": "512"},
+    "cross_channel_dedupe": {
+        "type": "bool",
+        "label": "跨频道内容去重",
+        "help": "开启后，正文、媒体和链接完全相同的消息只展示一条；内容有任何差异都不会合并。后台内容管理仍保留全部原始记录。",
+    },
 }
 
 
