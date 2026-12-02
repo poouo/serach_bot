@@ -577,6 +577,7 @@ def create_web_router(ctx) -> APIRouter:
             return redirect
         current = ctx.runtime.all()
         current.pop("bot_token", None)
+        current.pop("bot_webhook_secret", None)
         groups = []
         for key, title, desc, keys in GROUP_DEFS:
             items = []
@@ -594,13 +595,15 @@ def create_web_router(ctx) -> APIRouter:
                     }
                 )
             groups.append({"key": key, "title": title, "desc": desc, "items": items})
+        current_base_url = str(ctx.runtime.get("base_url", "") or "").strip()
         server = {
             "version": __version__,
             "python": platform.python_version(),
             "database": "PostgreSQL",
             "data_dir": str(ctx.settings.data_dir),
             "db_size": ctx.db.size_bytes(),
-            "base_url": ctx.settings.base_url or "（未配置，使用当前访问地址）",
+            "base_url": current_base_url,
+            "webhook_suggested_url": (current_base_url.rstrip("/") + "/telegram/webhook") if current_base_url else "",
             "display_tz": ctx.settings.display_tz,
             "started_at": ctx.started_at,
             "uptime": int(time.time()) - ctx.started_at,
@@ -788,7 +791,11 @@ def _bot_status(ctx) -> dict[str, Any]:
         "enabled": enabled,
         "running": bool(status.get("running")),
         "username": str(status.get("username") or ctx.runtime.get("bot_username", "") or ""),
-        "webhook_url": str(status.get("webhook_url") or ctx.settings.bot_webhook_url or ""),
+        "webhook_url": str(status.get("webhook_url") or ctx.runtime.get("bot_webhook_url", "") or ""),
+        "webhook_secret_configured": bool(
+            status.get("webhook_secret_configured")
+            or str(ctx.runtime.get("bot_webhook_secret", "") or "").strip()
+        ),
         "mode": str(status.get("mode") or "disabled"),
         "last_error": str(status.get("last_error") or ""),
         "note": "",

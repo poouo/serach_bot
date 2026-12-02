@@ -302,8 +302,16 @@ class BotService:
     def enabled(self) -> bool:
         return bool(self.enabled_setting and self.token)
 
+    @property
+    def webhook_url(self) -> str:
+        return str(self.runtime.get("bot_webhook_url") or "").strip()
+
+    @property
+    def webhook_secret(self) -> str:
+        return str(self.runtime.get("bot_webhook_secret") or "").strip()
+
     def status(self) -> dict[str, Any]:
-        """Small status dict for the web admin panel (never includes the token)."""
+        """Small status dict for the web admin panel (never includes secrets)."""
         if not self._running:
             mode = "disabled"
         elif self._webhook_mode:
@@ -316,9 +324,9 @@ class BotService:
             "running": self._running,
             "username": self._username,
             "mode": mode,
-            "webhook_url": str(getattr(self.settings, "bot_webhook_url", "") or "")
-            if self._webhook_mode
-            else "",
+            "webhook_url": self.webhook_url,
+            "webhook_configured": bool(self.webhook_url),
+            "webhook_secret_configured": bool(self.webhook_secret),
             "started_at": int(self._started_at) if self._started_at else 0,
             "last_error": self._last_error,
             "pagination_entries": len(self.pagination),
@@ -381,9 +389,9 @@ class BotService:
                 self._username = bot_user.username
         except Exception:
             logger.debug("Could not read the cached Telegram bot profile", exc_info=True)
-        webhook_url = str(getattr(self.settings, "bot_webhook_url", "") or "").strip()
+        webhook_url = self.webhook_url
         if webhook_url:
-            secret = str(getattr(self.settings, "bot_webhook_secret", "") or "").strip() or None
+            secret = self.webhook_secret or None
             try:
                 await application.bot.set_webhook(
                     url=webhook_url,
@@ -404,6 +412,12 @@ class BotService:
         await self._start_polling(application)
 
     async def _start_polling(self, application: Application) -> None:
+        # Telegram refuses getUpdates while a webhook is still registered. This
+        # also makes switching webhook -> long polling reliable.
+        try:
+            await application.bot.delete_webhook(drop_pending_updates=False)
+        except Exception:
+            logger.debug("Could not clear an existing Telegram webhook before polling", exc_info=True)
         if application.updater is None:
             logger.error("Telegram bot cannot poll: application has no updater")
             self._last_error = "updater unavailable"

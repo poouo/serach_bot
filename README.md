@@ -120,10 +120,10 @@ ghcr.io/poouo/serach_bot:latest
 curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/main/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
-如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.4.0`：
+如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.5.0`：
 
 ~~~bash
-curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.4.0/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
+curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.5.0/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
 > 不要使用 `curl ... | sudo bash`：安装脚本有交互菜单，管道方式会读不到终端输入。请先下载到 /tmp 再执行，或者 clone 后运行。
@@ -175,8 +175,9 @@ https://t.me/techcrunch
 1. Telegram 找 @BotFather，发送 /newbot 创建 Bot，拿到 Token
 2. 登录后台「系统设置 → Telegram Bot」，粘贴 Token、填写 Bot 用户名（可不填）并打开「启用 Bot」
 3. 点击「保存并应用」：后台会把配置保存到 PostgreSQL 并自动重启 Bot，不需要重建容器或重启服务
-4. 在 @BotFather 里给 Bot 开启内联模式：/setinline，随便填一个占位提示
-5. 建议设置命令列表：/setcommands，粘贴：
+4. Webhook（可选）：如果服务器有公网 HTTPS 域名，先在「系统设置 → 系统信息」保存访问地址，再回到 Bot 配置点「使用访问地址生成」，保存后会自动注册 Webhook；没有公网 HTTPS 就保持留空，使用长轮询
+5. 在 @BotFather 里给 Bot 开启内联模式：/setinline，随便填一个占位提示
+6. 建议设置命令列表：/setcommands，粘贴：
 
 ~~~
 start - 开始使用
@@ -189,7 +190,7 @@ alerts - 关键词订阅
 about - 关于
 ~~~
 
-6. 私聊 Bot 发送 /start 测试；在任意聊天输入 @your_bot 关键词测试内联搜索
+7. 私聊 Bot 发送 /start 测试；在任意聊天输入 @your_bot 关键词测试内联搜索
 
 > 隐私模式：私聊命令不受影响。若希望 Bot 在群组里读取普通消息做搜索，需要用 /setprivacy 关闭隐私模式，并自行承担群组消息被索引的风险；一般不建议。
 
@@ -215,7 +216,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
 
 ## 版本、镜像与更新
 
-- 当前版本：应用 1.4.0，部署脚本 2.3.0
+- 当前版本：应用 1.5.0，部署脚本 2.3.0
 - GitHub Actions 工作流：.github/workflows/docker.yml
 - 构建平台：linux/amd64 与 linux/arm64（Docker Buildx + QEMU）
 - 镜像标签规则：
@@ -229,7 +230,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
   3. git push origin main --tags
   4. Actions 自动构建并推送镜像；服务器上执行 sudo bash deploy.sh 选择「更新」，按提示输入目标标签即可
 - 镜像地址：ghcr.io/poouo/serach_bot
-- 当前正式版本标签：1.4.0；部署/更新时可在脚本中输入 1.4.0 固定版本，默认使用 latest 跟随最新构建
+- 当前正式版本标签：1.5.0；部署/更新时可在脚本中输入 1.5.0 固定版本，默认使用 latest 跟随最新构建
 - 如果镜像包默认是私有的：到 GitHub 个人/组织 Packages 页面把包设为 Public，或在服务器上 docker login ghcr.io（脚本会在拉取失败时提示）
 
 ## GitHub Actions 自动构建镜像
@@ -298,7 +299,7 @@ pytest -q
 | --- | --- | --- |
 | APP_NAME | TG Search | 后台显示名称 |
 | HOST / PORT | 0.0.0.0 / 8080 | 监听地址与端口 |
-| BASE_URL | 空 | 对外访问地址，HTTPS 部署时用于链接与安全 Cookie |
+| BASE_URL | 空 | 对外访问地址；可在后台「系统设置 → 系统信息」直接修改，用于生成 Webhook 建议地址、Bot 链接和安全 Cookie（Cookie 变更需重启） |
 | DISPLAY_TZ | Asia/Shanghai | 仅影响后台时间显示 |
 | DATABASE_URL | 空 | 完整 PostgreSQL DSN，设置后优先于下面的 DB_* 分项 |
 | DB_HOST / DB_PORT | 127.0.0.1 / 55432 | 数据库地址；容器部署时由 deploy.sh 设为 tgsearch-db / 5432 |
@@ -313,7 +314,8 @@ pytest -q
 | BOT_TOKEN | 空 | 仅首次启动默认值；推荐留空，在后台「系统设置 → Telegram Bot」配置，保存到数据库并优先生效 |
 | BOT_USERNAME | 空 | 仅首次启动默认值；后台可配置，用于页面展示 |
 | BOT_ENABLED | 1 | 仅首次启动默认值；后台可开关 |
-| BOT_WEBHOOK_URL | 空 | 可选，Webhook 公网地址；默认长轮询 |
+| BOT_WEBHOOK_URL | 空 | 首次启动默认值；后台 Bot 配置可直接填写，留空使用长轮询 |
+| BOT_WEBHOOK_SECRET | 空 | 首次启动默认值；后台可配置，用于校验 Telegram Webhook 请求 |
 | CRAWL_ENABLED | 1 | 抓取调度总开关（后台可临时关闭） |
 | CRAWL_CONCURRENCY | 2 | 并发抓取频道数 |
 | CRAWL_DELAY_MS | 1200 | 页面请求间隔（毫秒） |

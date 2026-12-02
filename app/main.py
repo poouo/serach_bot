@@ -106,9 +106,15 @@ def create_app(settings=None) -> FastAPI:
             "bot_token": settings.bot_token,
             "bot_username": settings.bot_username,
             "bot_enabled": "1" if settings.bot_enabled else "0",
+            "bot_webhook_url": settings.bot_webhook_url,
+            "bot_webhook_secret": settings.bot_webhook_secret,
+            "base_url": settings.base_url,
         }
     )
     runtime = RuntimeSettings(db, runtime_defaults)
+    # The access URL can be changed from the admin panel after first boot. Apply
+    # the persisted value to the live Settings object before middleware/bot setup.
+    settings.base_url = str(runtime.get("base_url", settings.base_url) or "")
     search = SearchService(db, runtime, display_tz=settings.display_tz)
     auth = AuthService(settings, repo)
     auth.bootstrap()
@@ -268,9 +274,9 @@ def create_app(settings=None) -> FastAPI:
     @app.post("/telegram/webhook", include_in_schema=False)
     async def telegram_webhook(request: Request):
         current: AppContext = app.state.ctx
-        if not current.settings.bot_webhook_url:
+        if not str(current.runtime.get("bot_webhook_url", "") or "").strip():
             raise HTTPException(status_code=404, detail="webhook disabled")
-        secret = current.settings.bot_webhook_secret
+        secret = str(current.runtime.get("bot_webhook_secret", "") or "").strip()
         if secret and request.headers.get("x-telegram-bot-api-secret-token", "") != secret:
             raise HTTPException(status_code=403, detail="invalid webhook secret")
         if current.bot is None or not getattr(current.bot, "running", False):

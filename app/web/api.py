@@ -14,6 +14,7 @@ import time
 from datetime import datetime
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo
 
 from psycopg.conninfo import conninfo_to_dict
@@ -106,6 +107,10 @@ class SettingsPayload(BaseModel):
     values: dict[str, Any] = Field(default_factory=dict)
 
 
+class SiteConfigPayload(BaseModel):
+    base_url: str = ""
+
+
 class SettingsResetPayload(BaseModel):
     keys: list[str] | None = None
 
@@ -115,6 +120,9 @@ class BotConfigPayload(BaseModel):
     username: str = ""
     enabled: bool = True
     clear_token: bool = False
+    webhook_url: str | None = None
+    webhook_secret: str | None = None
+    clear_webhook_secret: bool = False
 
 
 class TokenPayload(BaseModel):
@@ -604,6 +612,7 @@ def create_api_router(ctx) -> APIRouter:
     def public_runtime() -> dict[str, str]:
         values = ctx.runtime.all()
         values.pop("bot_token", None)
+        values.pop("bot_webhook_secret", None)
         return values
 
     @admin_router.post("/settings")
@@ -650,6 +659,28 @@ def create_api_router(ctx) -> APIRouter:
         audit(request, admin, "settings.reset", detail=",".join(keys))
         return {"values": public_runtime()}
 
+    @admin_router.post("/site")
+    def update_site_config(
+        payload: SiteConfigPayload,
+        request: Request,
+        admin: str = Depends(require_admin_api),
+        _csrf: None = Depends(require_csrf),
+    ):
+        raw = str(payload.base_url or "").strip().rstrip("/")
+        if raw:
+            parsed = urlsplit(raw)
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc:
+                raise HTTPException(status_code=400, detail="访问地址必须是 http(s) URL")
+            if parsed.query or parsed.fragment:
+                raise HTTPException(status_code=400, detail="访问地址不能包含查询参数或片段")
+        ctx.runtime.update({"base_url": raw})
+        ctx.settings.base_url = raw
+        audit(request, admin, "site.configure", detail=raw)
+        return {
+            "base_url": raw,
+            "webhook_url": (raw + "/telegram/webhook") if raw else "",
+        }
+
     @admin_router.post("/bot")
     async def update_bot_config(
         payload: BotConfigPayload,
@@ -672,11 +703,34 @@ def create_api_router(ctx) -> APIRouter:
             raise HTTPException(status_code=400, detail="Bot 用户名格式不正确")
         enabled = bool(payload.enabled)
 
+        current_webhook_url = str(ctx.runtime.get("bot_webhook_url", "") or "").strip()
+        if payload.webhook_url is None:
+            webhook_url = current_webhook_url
+        else:
+            webhook_url = str(payload.webhook_url).strip()
+            if webhook_url:
+                parsed = urlsplit(webhook_url)
+                if parsed.scheme != "https" or not parsed.netloc:
+                    raise HTTPException(status_code=400, detail="Webhook 地址必须是公网 HTTPS URL")
+                if len(webhook_url) > 512:
+                    raise HTTPException(status_code=400, detail="Webhook 地址过长")
+        current_secret = str(ctx.runtime.get("bot_webhook_secret", "") or "").strip()
+        if payload.clear_webhook_secret:
+            webhook_secret = ""
+        elif payload.webhook_secret:
+            webhook_secret = str(payload.webhook_secret).strip()
+            if not re.match(r"^[A-Za-z0-9_-]{1,256}$", webhook_secret):
+                raise HTTPException(status_code=400, detail="Webhook Secret 只能包含字母、数字、_ 和 -")
+        else:
+            webhook_secret = current_secret
+
         ctx.runtime.update(
             {
                 "bot_token": token,
                 "bot_username": username,
                 "bot_enabled": "1" if enabled else "0",
+                "bot_webhook_url": webhook_url,
+                "bot_webhook_secret": webhook_secret,
             }
         )
         status: dict[str, Any] = {}
@@ -701,6 +755,8 @@ def create_api_router(ctx) -> APIRouter:
             "status": status,
             "configured": bool(token),
             "enabled": enabled,
+            "webhook_configured": bool(webhook_url),
+            "webhook_secret_configured": bool(webhook_secret),
         }
 
     # ----------------------------------------------------------------- tokens

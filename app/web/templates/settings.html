@@ -132,26 +132,41 @@
               <input class="input" id="bot-username" name="username" type="text" autocomplete="off"
                      value="{{ bot_status.get('username') or '' }}" placeholder="my_search_bot（不带 @）">
             </div>
+            <div class="field">
+              <label class="field__label" for="bot-webhook-url">Webhook 地址（可选）</label>
+              <input class="input text-mono" id="bot-webhook-url" name="webhook_url" type="url" autocomplete="off"
+                     value="{{ bot_status.get('webhook_url') or '' }}" placeholder="{{ server.webhook_suggested_url or 'https://search.example.com/telegram/webhook' }}">
+              <p class="field__hint">留空使用长轮询。Webhook 需要公网 HTTPS 域名，并由反向代理将 /telegram/webhook 转发到本应用。</p>
+              {% if server.webhook_suggested_url %}
+              <button type="button" class="btn btn--ghost btn--xs mt-1" data-action="bot-webhook-from-base" data-url="{{ server.webhook_suggested_url }}">{{ icon('zap', 13) }}使用访问地址生成</button>
+              {% endif %}
+            </div>
+            <div class="field">
+              <label class="field__label" for="bot-webhook-secret">Webhook Secret（可选）</label>
+              <input class="input" id="bot-webhook-secret" name="webhook_secret" type="password" autocomplete="new-password"
+                     placeholder="{% if bot_status.get('webhook_secret_configured') %}已保存，留空保持不变{% else %}可选，随机字符串{% endif %}">
+              <p class="field__hint">用于校验 Telegram 回调的 X-Telegram-Bot-Api-Secret-Token，不会回显明文。</p>
+            </div>
             <label class="switch mt-2">
               <input type="checkbox" name="enabled" data-type="bool" {% if bot_status.get('enabled') %}checked{% endif %}>
               <span class="switch__track"></span>
               <span class="switch__label">启用 Bot</span>
             </label>
-            {% if bot_status.get('configured') %}
-            <label class="switch mt-2">
-              <input type="checkbox" name="clear_token" data-type="bool">
-              <span class="switch__track"></span>
-              <span class="switch__label">清除已保存的 Token（停止 Bot）</span>
-            </label>
-            {% endif %}
-            <div class="form-actions mt-2">
+            <div class="form-actions mt-2" style="display: flex; gap: 8px; flex-wrap: wrap;">
               <button type="submit" class="btn btn--primary btn--sm">{{ icon('check', 15) }}保存并应用</button>
+              {% if bot_status.get('configured') %}
+              <button type="button" class="btn btn--danger btn--sm" data-action="bot-clear-token"
+                      data-confirm="将删除已保存的 Bot Token 并停止 Bot，确定继续？"
+                      data-confirm-title="清除 Bot Token" data-confirm-text="清除并停止" data-confirm-danger>
+                {{ icon('trash', 15) }}清除 Token
+              </button>
+              {% endif %}
             </div>
           </form>
           {% if bot_status.get('last_error') %}
           <div class="form-note form-note--warn mt-2">{{ icon('alert', 15) }}<span>最近错误：{{ bot_status.get('last_error') }}</span></div>
           {% endif %}
-          <div class="form-note mt-2">{{ icon('info', 15) }}<span>保存后会自动停止并重启 Bot，不需要重建容器。Webhook、代理等高级项仍可通过安装目录下的 .env 配置。</span></div>
+          <div class="form-note mt-2">{{ icon('info', 15) }}<span>保存后会自动停止并重启 Bot，不需要重建容器。Webhook 只需填写公网 HTTPS 地址，反向代理/代理服务器等仍可在 .env 中调整。</span></div>
         </div>
       </div>
     </div>
@@ -212,6 +227,15 @@
       <div class="card__actions"><a class="btn btn--ghost btn--xs" href="/docs" target="_blank" rel="noopener">{{ icon('terminal', 13) }}/docs</a></div>
     </div>
     <div class="card__body">
+      <form class="js-api-form row row--nowrap mb-3" data-endpoint="/api/admin/site" data-method="POST" data-success="访问地址已保存" data-reload="true" style="align-items: flex-end;">
+        <div class="field" style="flex: 1 1 auto;">
+          <label class="field__label" for="site-base-url">访问地址 BASE_URL</label>
+          <input class="input text-mono" id="site-base-url" name="base_url" type="url" autocomplete="off"
+                 value="{{ server.base_url|default('') }}" placeholder="https://search.example.com">
+          <p class="field__hint">用于生成 Webhook 建议地址、Bot 消息中的网页链接；HTTPS 安全 Cookie 等启动项在重启应用后生效。</p>
+        </div>
+        <button type="submit" class="btn btn--primary btn--sm">{{ icon('check', 15) }}保存</button>
+      </form>
       <dl class="info-grid">
         <div class="info-item"><dt>应用版本</dt><dd>v{{ server.version|default(version|default('1.0.0')) }}</dd></div>
         <div class="info-item"><dt>Python</dt><dd>{{ server.python|default('—') }}</dd></div>

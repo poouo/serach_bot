@@ -656,6 +656,28 @@
       }
       setSidebarCollapsed(!document.documentElement.classList.contains('sidebar-collapsed'));
     },
+    'bot-webhook-from-base': function (el) {
+      var input = document.getElementById('bot-webhook-url');
+      var url = el.getAttribute('data-url') || '';
+      if (!input || !url) {
+        toast('请先在系统信息中配置访问地址', 'warn');
+        return;
+      }
+      input.value = url;
+      input.focus();
+      toast('已填入 Webhook 地址，点击保存后生效', 'success');
+    },
+    'bot-clear-token': function () {
+      var form = document.querySelector('.js-api-form[data-endpoint="/api/admin/bot"]');
+      var payload = form ? collectFormPayload(form) : {};
+      payload.token = '';
+      payload.clear_token = true;
+      payload.enabled = false;
+      return api('/api/admin/bot', { method: 'POST', body: payload }).then(function () {
+        toast('Bot Token 已清除，Bot 已停止', 'success');
+        reloadSoon(500);
+      });
+    },
     'theme-toggle': function () {
       toggleTheme();
     },

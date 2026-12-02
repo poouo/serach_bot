@@ -158,10 +158,29 @@ def test_bot_config_can_be_saved_from_admin_panel(client):
 
     fake = FakeBot()
     ctx.bot = fake
+    site = client.post(
+        "/api/admin/site",
+        json={"base_url": "https://search.example.com/"},
+        headers=headers,
+    )
+    assert site.status_code == 200, site.text
+    site_data = site.json()
+    assert site_data["base_url"] == "https://search.example.com"
+    assert site_data["webhook_url"] == "https://search.example.com/telegram/webhook"
+    assert ctx.runtime.get("base_url") == "https://search.example.com"
+    assert ctx.settings.base_url == "https://search.example.com"
+
     token = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"
+    secret = "webhook_secret_123"
     response = client.post(
         "/api/admin/bot",
-        json={"token": token, "username": "my_search_bot", "enabled": True},
+        json={
+            "token": token,
+            "username": "my_search_bot",
+            "enabled": True,
+            "webhook_url": site_data["webhook_url"],
+            "webhook_secret": secret,
+        },
         headers=headers,
     )
     assert response.status_code == 200, response.text
@@ -169,12 +188,18 @@ def test_bot_config_can_be_saved_from_admin_panel(client):
     assert ctx.runtime.get("bot_token") == token
     assert ctx.runtime.get("bot_username") == "my_search_bot"
     assert ctx.runtime.get_bool("bot_enabled") is True
+    assert ctx.runtime.get("bot_webhook_url") == site_data["webhook_url"]
+    assert ctx.runtime.get("bot_webhook_secret") == secret
     assert token not in response.text
+    assert secret not in response.text
 
     settings_page = client.get("/settings")
     assert settings_page.status_code == 200
     assert "Bot 配置" in settings_page.text
+    assert site_data["webhook_url"] in settings_page.text
+    assert "使用访问地址生成" in settings_page.text
     assert token not in settings_page.text
+    assert secret not in settings_page.text
 
     cleared = client.post(
         "/api/admin/bot",
@@ -184,7 +209,18 @@ def test_bot_config_can_be_saved_from_admin_panel(client):
     assert cleared.status_code == 200, cleared.text
     assert ctx.runtime.get("bot_token") == ""
     assert ctx.runtime.get_bool("bot_enabled") is False
+    assert ctx.runtime.get("bot_webhook_url") == site_data["webhook_url"]
     assert fake.reloads == 2
+
+    cleared_webhook = client.post(
+        "/api/admin/bot",
+        json={"webhook_url": "", "clear_webhook_secret": True, "enabled": False},
+        headers=headers,
+    )
+    assert cleared_webhook.status_code == 200, cleared_webhook.text
+    assert ctx.runtime.get("bot_webhook_url") == ""
+    assert ctx.runtime.get("bot_webhook_secret") == ""
+    assert fake.reloads == 3
 
 
 def test_content_management_pages_and_rules(client):
