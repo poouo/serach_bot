@@ -3,13 +3,13 @@
 from __future__ import annotations
 
 import logging
-import secrets
 import threading
 import time
 from typing import Any
 
 from fastapi import HTTPException, Request
 
+from ..config import DEFAULT_ADMIN_PASSWORD
 from ..utils import constant_time_equals, csrf_token, hash_password, new_api_token, hash_api_token, verify_password
 
 logger = logging.getLogger("tgsearch.auth")
@@ -17,10 +17,6 @@ logger = logging.getLogger("tgsearch.auth")
 LOGIN_WINDOW_SECONDS = 900
 LOGIN_MAX_ATTEMPTS = 10
 MIN_PASSWORD_LENGTH = 8
-
-ONBOARD_MSG = (
-    "首次启动已生成管理员密码，保存在 %s，或查看容器日志。登录后请立即在「账户」页修改密码。"
-)
 
 
 class AuthService:
@@ -33,27 +29,19 @@ class AuthService:
     # ---------------------------------------------------------- bootstrap
 
     def bootstrap(self) -> str | None:
-        """Create the first admin account. Returns the generated password if any."""
+        """Create the first admin account with the configured/default password."""
         admin = self.repo.admins.get(self.settings.admin_username)
         if admin is not None:
             return None
-        password = self.settings.admin_password or secrets.token_urlsafe(12)
+        password = self.settings.admin_password or DEFAULT_ADMIN_PASSWORD
         self.repo.admins.ensure(self.settings.admin_username, hash_password(password))
-        generated = None if self.settings.admin_password else password
-        if generated:
-            try:
-                path = self.settings.initial_password_file
-                path.write_text(generated + "\n", encoding="utf-8")
-                try:
-                    path.chmod(0o600)
-                except OSError:
-                    pass
-            except OSError:
-                logger.warning("Could not write initial admin password file")
-            logger.warning(ONBOARD_MSG, self.settings.initial_password_file)
-            logger.warning("Initial admin username: %s", self.settings.admin_username)
-            logger.warning("Initial admin password: %s", generated)
-        return generated
+        if password == DEFAULT_ADMIN_PASSWORD:
+            logger.warning(
+                "Created initial admin %s with the default password 123456789. "
+                "Change it immediately in the admin panel (stored in PostgreSQL).",
+                self.settings.admin_username,
+            )
+        return None
 
     # ------------------------------------------------------------- login
 

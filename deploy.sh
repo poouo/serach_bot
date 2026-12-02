@@ -13,9 +13,10 @@
 
 set -u
 
-SCRIPT_VERSION="2.0.0"
+SCRIPT_VERSION="2.1.0"
 IMAGE_REPO="ghcr.io/poouo/serach_bot"
 DEFAULT_TAG="latest"
+DEFAULT_ADMIN_PASSWORD="123456789"
 CONTAINER_NAME="tgsearch"
 DB_CONTAINER_NAME="tgsearch-db"
 NETWORK_NAME="tgsearch-net"
@@ -72,7 +73,7 @@ HOST_PORT=""
 IMAGE_TAG="$DEFAULT_TAG"
 RUN_USER_OPT=""
 APP_VERSION=""
-GENERATED_PW=0
+ADMIN_PASSWORD_DEFAULT=0
 BACKUP_FILE=""
 INSTALLED_AT=""
 UPDATED_AT=""
@@ -434,14 +435,8 @@ print_credentials() {
   echo "----------------------------------------"
   echo " 后台地址: http://$HOST_IP_SHOW:$HOST_PORT"
   echo " 管理员账号: $ADMIN_USERNAME"
-  if [ "$GENERATED_PW" = "1" ]; then
-    INIT_PW=$(docker exec "$CONTAINER_NAME" cat /data/initial_admin_password.txt 2>/dev/null || true)
-    if [ -n "$INIT_PW" ]; then
-      echo " 初始管理员密码: $INIT_PW"
-    else
-      echo " 初始密码文件: 数据目录中的 initial_admin_password.txt（也可查看容器日志）"
-    fi
-    echo " 登录后请立即在「账户安全」修改密码。"
+  if [ "$ADMIN_PASSWORD_DEFAULT" = "1" ]; then
+    echo " 管理员密码: $DEFAULT_ADMIN_PASSWORD（默认密码，请登录后台立即修改）"
   else
     echo " 管理员密码: 你设置的值（保存在安装目录的 .env，权限 600）"
   fi
@@ -711,13 +706,13 @@ new_install_prompts() {
     warn "用户名只能包含字母、数字、下划线、点和中划线"
   done
 
-  GENERATED_PW=0
+  ADMIN_PASSWORD_DEFAULT=0
   while true; do
-    ask_secret "管理员密码（留空自动生成强密码）"
+    ask_secret "管理员密码（直接回车使用默认 123456789，登录后可在后台修改）"
     ADMIN_PASSWORD="$ASK_RESULT"
     if [ -z "$ADMIN_PASSWORD" ]; then
-      ADMIN_PASSWORD=$(generate_password)
-      GENERATED_PW=1
+      ADMIN_PASSWORD="$DEFAULT_ADMIN_PASSWORD"
+      ADMIN_PASSWORD_DEFAULT=1
       break
     fi
     if valid_password "$ADMIN_PASSWORD"; then break; fi
@@ -787,8 +782,8 @@ new_install_prompts() {
   echo " 应用数据: $DATA_DIR"
   echo " 访问端口: $HOST_PORT"
   echo " 管理员: $ADMIN_USERNAME"
-  if [ "$GENERATED_PW" = "1" ]; then
-    echo " 管理员密码: 自动生成（安装完成后显示）"
+  if [ "$ADMIN_PASSWORD_DEFAULT" = "1" ]; then
+    echo " 管理员密码: $DEFAULT_ADMIN_PASSWORD（默认，登录后请修改）"
   else
     echo " 管理员密码: 已设置"
   fi
@@ -861,7 +856,7 @@ reuse_install_flow() {
 }
 
 install_flow() {
-  GENERATED_PW=0
+  ADMIN_PASSWORD_DEFAULT=0
   INSTALLED_AT=$(date '+%Y-%m-%d %H:%M:%S')
   UPDATED_AT=""
   if ! new_install_prompts; then return 1; fi

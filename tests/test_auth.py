@@ -57,6 +57,26 @@ def test_authenticate_and_lockout(tmp_path, repo):
     assert "尝试次数过多" in message
 
 
+def test_default_admin_password_and_database_change(tmp_path, repo):
+    settings = _settings(tmp_path)
+    settings.admin_password = ""
+    settings.ensure_dirs()
+    auth = AuthService(settings, repo)
+    auth.bootstrap()
+    admin = repo.admins.get("admin")
+    assert admin is not None
+    assert verify_password("123456789", admin["password_hash"])
+    assert auth.authenticate("admin", "123456789", "127.0.0.1")[0] is True
+
+    changed, _ = auth.change_password("admin", "123456789", "new-password-456")
+    assert changed is True
+    stored = repo.admins.get("admin")
+    assert verify_password("new-password-456", stored["password_hash"])
+    assert verify_password("123456789", stored["password_hash"]) is False
+    assert auth.authenticate("admin", "123456789", "127.0.0.1")[0] is False
+    assert auth.authenticate("admin", "new-password-456", "127.0.0.1")[0] is True
+
+
 def test_change_password(tmp_path, repo):
     settings = _settings(tmp_path)
     settings.ensure_dirs()

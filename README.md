@@ -126,14 +126,15 @@ sudo bash deploy.sh
 
 PostgreSQL 只监听宿主机 **127.0.0.1:55432**（默认，非标准端口，可在安装时修改，脚本禁止使用 5432），因此不会和机器上已有的 PostgreSQL 冲突；容器内的应用通过 Docker 网络访问数据库，不经过宿主机端口。
 
-应用数据默认位于安装目录下的 data/（备份、日志、初始密码）；PostgreSQL 数据保存在 Docker 命名卷 tgsearch-pgdata 中。安装目录默认是 /opt/tg-search（root）或 ~/tg-search（普通用户），可以自定义。
+应用数据默认位于安装目录下的 data/（备份、日志、.secret_key）；PostgreSQL 数据保存在 Docker 命名卷 tgsearch-pgdata 中。安装目录默认是 /opt/tg-search（root）或 ~/tg-search（普通用户），可以自定义。
 
 ### 3. 登录后台
 
-- 如果安装时设置了管理员密码，直接用它登录
-- 如果选择了自动生成密码，脚本完成安装后会显示初始密码；也可以在数据目录的 initial_admin_password.txt 查看
+- 默认管理员密码是 **123456789**（安装时也可以自定义）；访问后台后请立即在「账户安全」修改
+- 修改后的密码以哈希形式保存在 PostgreSQL 中；以后重启/重建容器、修改 .env 里的 ADMIN_PASSWORD 都不会覆盖数据库中的密码
+- 用户名默认 admin
 
-访问 http://服务器IP:8080，用户名为安装时设置的管理员账号（默认 admin）。**登录后请立即在「账户安全」修改密码。**
+访问 http://服务器IP:8080，使用管理员账号登录。**首次登录后请立即修改默认密码。**
 
 ### 4. 添加频道
 
@@ -181,7 +182,8 @@ about - 关于
 git clone https://github.com/poouo/serach_bot.git
 cd serach_bot
 cp .env.example .env
-# 编辑 .env：至少设置强 ADMIN_PASSWORD 和 POSTGRES_PASSWORD（两处 DB_PASSWORD/POSTGRES_PASSWORD 保持一致）
+# 编辑 .env：设置 POSTGRES_PASSWORD，并确认 DB_PASSWORD/POSTGRES_PASSWORD 保持一致
+# ADMIN_PASSWORD 默认 123456789，首次登录后请在后台修改
 docker compose up -d --build
 docker compose logs -f tgsearch tgsearch-db
 ~~~
@@ -192,6 +194,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
 
 ## 版本、镜像与更新
 
+- 当前版本：应用 1.2.0，部署脚本 2.1.0
 - GitHub Actions 工作流：.github/workflows/docker.yml
 - 构建平台：linux/amd64 与 linux/arm64（Docker Buildx + QEMU）
 - 镜像标签规则：
@@ -205,6 +208,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
   3. git push origin main --tags
   4. Actions 自动构建并推送镜像；服务器上执行 sudo bash deploy.sh 选择「更新」，按提示输入目标标签即可
 - 镜像地址：ghcr.io/poouo/serach_bot
+- 当前正式版本标签：1.2.0；部署/更新时可在脚本中输入 1.2.0 固定版本，默认使用 latest 跟随最新构建
 - 如果镜像包默认是私有的：到 GitHub 个人/组织 Packages 页面把包设为 Public，或在服务器上 docker login ghcr.io（脚本会在拉取失败时提示）
 
 ## GitHub Actions 自动构建镜像
@@ -232,7 +236,7 @@ source .venv/bin/activate
 
 pip install -r requirements-dev.txt
 cp .env.example .env
-# .env 中至少设置 ADMIN_PASSWORD、POSTGRES_PASSWORD、DB_PASSWORD（后两者保持一致）
+# .env 中设置 POSTGRES_PASSWORD、DB_PASSWORD（两者保持一致）；ADMIN_PASSWORD 默认 123456789
 # 本地直接运行 Python 时把 DB_HOST 改成 127.0.0.1、DB_PORT 改成 55432
 python -m app
 ~~~
@@ -259,6 +263,7 @@ pytest -q
 - 建议单应用实例运行：内存调度器与 Bot 长轮询要求单进程；数据库可独立扩展
 - 开发时可以用 scripts/seed_demo.py 灌入演示数据，方便看后台界面
 - 管理员密码重置：python scripts/reset_password.py --username admin --random
+- 默认管理员密码为 123456789；登录后台后可在「账户安全」修改（哈希保存在 PostgreSQL）
 
 ---
 
@@ -282,7 +287,7 @@ pytest -q
 | POSTGRES_DB / POSTGRES_USER / POSTGRES_PASSWORD | tgsearch / tgsearch / 空 | docker compose 中 PostgreSQL 容器的初始化参数 |
 | POSTGRES_HOST_PORT | 55432 | 数据库宿主机端口，仅绑定 127.0.0.1，禁止用 5432 |
 | ADMIN_USERNAME | admin | 管理员用户名 |
-| ADMIN_PASSWORD | 空 | 首次启动创建管理员；已存在时不覆盖 |
+| ADMIN_PASSWORD | 123456789 | 首次初始化管理员密码；后台修改后以数据库为准，不再被环境变量覆盖 |
 | SECRET_KEY | 自动生成 | Session 签名密钥，持久化在 data/.secret_key |
 | BOT_TOKEN | 空 | Telegram Bot Token，留空则关闭 Bot |
 | BOT_USERNAME | 空 | Bot 用户名（不带 @） |

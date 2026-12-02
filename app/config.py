@@ -27,6 +27,11 @@ DEFAULT_USER_AGENT = (
     "(KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
 )
 
+# First-run admin password, used only when the admins table is still empty.
+# It is stored as a hash in PostgreSQL after bootstrap; change it in the admin
+# panel and later container recreations will keep the database value.
+DEFAULT_ADMIN_PASSWORD = "123456789"
+
 # Tunables stored in the database and editable from the admin UI.
 RUNTIME_DEFAULTS: dict[str, str] = {
     "crawl_enabled": "1",
@@ -124,7 +129,7 @@ class Settings:
     base_url: str = ""
     secret_key: str = ""
     admin_username: str = "admin"
-    admin_password: str = ""
+    admin_password: str = DEFAULT_ADMIN_PASSWORD
     session_max_age: int = 12 * 3600
     display_tz: str = "Asia/Shanghai"
     log_level: str = "INFO"
@@ -227,7 +232,7 @@ def load_settings() -> Settings:
         base_url=_env_str("BASE_URL"),
         secret_key=secret_key,
         admin_username=_env_str("ADMIN_USERNAME", "admin") or "admin",
-        admin_password=_env_str("ADMIN_PASSWORD"),
+        admin_password=_env_str("ADMIN_PASSWORD", DEFAULT_ADMIN_PASSWORD) or DEFAULT_ADMIN_PASSWORD,
         session_max_age=_env_int("SESSION_MAX_AGE", 12 * 3600),
         display_tz=_env_str("DISPLAY_TZ", "Asia/Shanghai") or "Asia/Shanghai",
         log_level=_env_str("LOG_LEVEL", "INFO").upper(),
