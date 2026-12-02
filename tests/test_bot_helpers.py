@@ -168,6 +168,20 @@ def test_search_keyboard_has_media_filter_buttons():
     assert all(keyboards.parse_callback(data)[0] == keyboards.PREFIX_MEDIA for data in callbacks)
 
 
+def test_search_keyboard_uses_compact_emoji_pagination():
+    markup = keyboards.search_keyboard("zh", "token123", 2, 4, "https://example.com/search?q=x")
+    nav = markup.inline_keyboard[1]
+    assert [button.text for button in nav] == ["⏮️", "⬅️", "2/4", "➡️", "⏭️"]
+    assert [button.callback_data for button in nav] == [
+        keyboards.page_callback("token123", 1),
+        keyboards.page_callback("token123", 1),
+        keyboards.page_callback("token123", 2),
+        keyboards.page_callback("token123", 3),
+        keyboards.page_callback("token123", 4),
+    ]
+    assert [button.text for button in markup.inline_keyboard[2]] == ["🌐", "✖"]
+
+
 def test_format_search_message_empty_and_truncation():
     empty = format_search_message("en", _sample_result(items=[], total=0))
     assert "Nothing found" in empty

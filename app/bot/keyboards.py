@@ -107,20 +107,22 @@ def search_keyboard(
             InlineKeyboardButton(label, callback_data=media_callback(token, value))
         )
     rows.append(filter_row)
-    nav: list[InlineKeyboardButton] = []
-    if page > 1:
-        nav.append(
-            InlineKeyboardButton(t(language, "btn_prev"), callback_data=page_callback(token, page - 1))
-        )
-    if page < pages:
-        nav.append(
-            InlineKeyboardButton(t(language, "btn_next"), callback_data=page_callback(token, page + 1))
-        )
-    if nav:
+    if pages > 1:
+        nav: list[InlineKeyboardButton] = []
+        if page > 1:
+            nav.append(InlineKeyboardButton("⏮️", callback_data=page_callback(token, 1)))
+            nav.append(InlineKeyboardButton("⬅️", callback_data=page_callback(token, page - 1)))
+        # Compact clickable page indicator; tapping it refreshes the same page.
+        nav.append(InlineKeyboardButton(str(page) + "/" + str(pages), callback_data=page_callback(token, page)))
+        if page < pages:
+            nav.append(InlineKeyboardButton("➡️", callback_data=page_callback(token, page + 1)))
+            nav.append(InlineKeyboardButton("⏭️", callback_data=page_callback(token, pages)))
         rows.append(nav)
+    bottom: list[InlineKeyboardButton] = []
     if browser_url:
-        rows.append([InlineKeyboardButton(t(language, "btn_browser"), url=str(browser_url))])
-    rows.append([InlineKeyboardButton(t(language, "btn_close"), callback_data=close_callback())])
+        bottom.append(InlineKeyboardButton("🌐", url=str(browser_url)))
+    bottom.append(InlineKeyboardButton("✖", callback_data=close_callback()))
+    rows.append(bottom)
     return InlineKeyboardMarkup(rows)
 
 
