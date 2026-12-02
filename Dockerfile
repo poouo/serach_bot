@@ -12,7 +12,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 LABEL org.opencontainers.image.title="TG Search Bot" \
       org.opencontainers.image.description="Self-hosted Telegram public channel search bot with PostgreSQL and web admin" \
       org.opencontainers.image.source="https://github.com/poouo/serach_bot" \
-      org.opencontainers.image.version="1.3.0" \
+      org.opencontainers.image.version="1.4.0" \
       org.opencontainers.image.licenses="MIT"
 
 WORKDIR /app

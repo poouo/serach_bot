@@ -14,6 +14,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from starlette.exceptions import HTTPException as StarletteHTTPException
+from starlette.middleware.gzip import GZipMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from .config import RUNTIME_DEFAULTS, RuntimeSettings, load_settings
@@ -199,6 +200,7 @@ def create_app(settings=None) -> FastAPI:
     )
     app.state.ctx = ctx
 
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     app.add_middleware(
         SessionMiddleware,
         secret_key=settings.secret_key,
@@ -214,6 +216,8 @@ def create_app(settings=None) -> FastAPI:
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Referrer-Policy", "same-origin")
+        if request.url.path.startswith("/static/"):
+            response.headers.setdefault("Cache-Control", "public, max-age=86400")
         if request.url.path.startswith("/docs"):
             csp = (
                 "default-src 'self'; img-src 'self' data: https:; "

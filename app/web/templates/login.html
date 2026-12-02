@@ -18,7 +18,7 @@
 })();
 </script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232f9e88' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m22 2-7 20-4-9-9-4Z'/%3E%3Cpath d='M22 2 11 13'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/static/css/admin.css">
+<link rel="stylesheet" href="/static/css/admin.css?v={{ version }}">
 </head>
 <body>
 {% from "macros.html" import icon, csrf_field %}
@@ -80,6 +80,6 @@
     <p class="auth-footer">{{ app_name|default('TG Search') }} v{{ version|default('1.0.0') }}<span class="sep">·</span>仅索引公开频道内容</p>
   </section>
 </div>
-<script src="/static/js/admin.js" defer></script>
+<script src="/static/js/admin.js?v={{ version }}" defer></script>
 </body>
 </html>

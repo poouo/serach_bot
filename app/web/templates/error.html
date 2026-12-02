@@ -16,7 +16,7 @@
   document.documentElement.setAttribute('data-theme', theme);
 })();
 </script>
-<link rel="stylesheet" href="/static/css/admin.css">
+<link rel="stylesheet" href="/static/css/admin.css?v={{ version }}">
 </head>
 <body>
 {% from "macros.html" import icon %}
@@ -33,6 +33,6 @@
     <p class="text-xs text-muted mt-3">{{ app_name|default('TG Search') }} v{{ version|default('1.0.0') }}</p>
   </div>
 </main>
-<script src="/static/js/admin.js" defer></script>
+<script src="/static/js/admin.js?v={{ version }}" defer></script>
 </body>
 </html>

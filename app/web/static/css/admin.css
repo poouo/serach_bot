@@ -3924,3 +3924,153 @@ code.inline {
   }
 }
 
+
+/* ------------------------------------------------- sidebar collapse / fast nav */
+.nav-progress {
+  position: fixed;
+  inset: 0 0 auto;
+  height: 2px;
+  z-index: 300;
+  opacity: 0;
+  pointer-events: none;
+  background: transparent;
+  transition: opacity 0.12s ease;
+}
+
+.nav-progress span {
+  display: block;
+  width: 34%;
+  height: 100%;
+  border-radius: 0 2px 2px 0;
+  background: linear-gradient(90deg, var(--chart-1), var(--chart-2));
+  transform: translateX(-110%);
+}
+
+.nav-progress.is-active {
+  opacity: 1;
+}
+
+.nav-progress.is-active span {
+  animation: nav-progress-run 0.85s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+@keyframes nav-progress-run {
+  0% { transform: translateX(-110%); }
+  55% { transform: translateX(190%); }
+  100% { transform: translateX(190%); }
+}
+
+html.is-navigating .app__main {
+  opacity: 0.72;
+}
+
+.app__main {
+  transition: opacity 0.14s ease;
+}
+
+.sidebar__collapse {
+  display: inline-flex;
+  flex: none;
+  margin-left: auto;
+  color: var(--muted-foreground);
+}
+
+.sidebar__collapse .icon {
+  transition: transform 0.18s ease;
+}
+
+.sidebar__close {
+  display: none;
+  flex: none;
+  margin-left: 4px;
+}
+
+@media (min-width: 1025px) {
+  .sidebar {
+    transition: flex-basis 0.18s ease, width 0.18s ease;
+  }
+
+  html.sidebar-collapsed .sidebar {
+    flex-basis: 80px;
+    width: 80px;
+  }
+
+  html.sidebar-collapsed .sidebar__brand {
+    gap: 4px;
+    padding: 18px 8px 14px;
+  }
+
+  html.sidebar-collapsed .brand {
+    gap: 0;
+  }
+
+  html.sidebar-collapsed .brand__mark {
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+  }
+
+  html.sidebar-collapsed .brand__text,
+  html.sidebar-collapsed .nav-group__label,
+  html.sidebar-collapsed .nav-item > span,
+  html.sidebar-collapsed .crawl-pill__text,
+  html.sidebar-collapsed .crawl-pill__meta,
+  html.sidebar-collapsed .account-card__info,
+  html.sidebar-collapsed .account-card .icon-btn {
+    display: none;
+  }
+
+  html.sidebar-collapsed .sidebar__collapse {
+    width: 22px;
+    height: 22px;
+    margin-left: 0;
+  }
+
+  html.sidebar-collapsed .sidebar__collapse .icon {
+    transform: rotate(180deg);
+  }
+
+  html.sidebar-collapsed .sidebar__nav {
+    padding: 4px 8px 18px;
+  }
+
+  html.sidebar-collapsed .nav-group {
+    margin-bottom: 12px;
+  }
+
+  html.sidebar-collapsed .nav-item {
+    justify-content: center;
+    padding: 10px 8px;
+  }
+
+  html.sidebar-collapsed .nav-item .icon {
+    margin: 0;
+  }
+
+  html.sidebar-collapsed .sidebar__footer {
+    align-items: center;
+    padding: 10px 8px 14px;
+  }
+
+  html.sidebar-collapsed .crawl-pill,
+  html.sidebar-collapsed .account-card {
+    justify-content: center;
+    width: 100%;
+    padding: 8px;
+  }
+}
+
+@media (max-width: 1024px) {
+  .sidebar__collapse {
+    display: none;
+  }
+
+  .sidebar__close {
+    display: inline-flex;
+    margin-left: auto;
+  }
+
+  html.is-navigating .app__main {
+    opacity: 1;
+  }
+}

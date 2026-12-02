@@ -467,6 +467,34 @@
     });
   }
 
+  function setSidebarCollapsed(collapsed) {
+    document.documentElement.classList.toggle('sidebar-collapsed', !!collapsed);
+    try {
+      window.localStorage.setItem('tgsearch-sidebar-collapsed', collapsed ? '1' : '0');
+    } catch (err) { /* storage may be disabled */ }
+    updateSidebarCollapseButton();
+  }
+
+  function updateSidebarCollapseButton() {
+    var button = $('[data-action="sidebar-collapse"]');
+    if (!button) return;
+    var collapsed = document.documentElement.classList.contains('sidebar-collapsed');
+    var label = collapsed ? '展开侧栏' : '收起侧栏';
+    button.setAttribute('aria-label', label);
+    button.setAttribute('title', label);
+    button.setAttribute('aria-expanded', collapsed ? 'false' : 'true');
+  }
+
+  function initSidebarLabels() {
+    $$('.sidebar__nav .nav-item').forEach(function (item) {
+      var label = item.querySelector('span');
+      if (!label) return;
+      var text = label.textContent.trim();
+      item.setAttribute('title', text);
+      item.setAttribute('aria-label', text);
+    });
+  }
+
   /* --------------------------------------------------------------- menus */
   function closeMenus(except) {
     $$('[data-menu]').forEach(function (menu) {
@@ -620,6 +648,13 @@
     },
     'sidebar-close': function () {
       setSidebar(false);
+    },
+    'sidebar-collapse': function () {
+      if (window.innerWidth <= 1024) {
+        setSidebar(false);
+        return;
+      }
+      setSidebarCollapsed(!document.documentElement.classList.contains('sidebar-collapsed'));
     },
     'theme-toggle': function () {
       toggleTheme();
@@ -1228,6 +1263,8 @@
   var chartGeometry = null;
   var chartTooltip = null;
   var chartResizeTimer = null;
+  var chartObserver = null;
+  var chartThemeBound = false;
   var CHART_PALETTES = {
     light: {
       line: '#2f9e88',
@@ -1391,15 +1428,20 @@
     }).map(function (item) {
       return { day: item.day, count: Number(item.count) || 0 };
     });
+    chartTooltip = null;
     drawChart();
     ensureChartTooltip();
+    if (chartObserver) {
+      chartObserver.disconnect();
+      chartObserver = null;
+    }
     var wrap = canvas.parentNode;
     if (window.ResizeObserver && wrap) {
-      var observer = new ResizeObserver(function () {
+      chartObserver = new ResizeObserver(function () {
         window.clearTimeout(chartResizeTimer);
         chartResizeTimer = window.setTimeout(drawChart, 80);
       });
-      observer.observe(wrap);
+      chartObserver.observe(wrap);
     } else {
       window.addEventListener('resize', function () {
         window.clearTimeout(chartResizeTimer);
@@ -1437,7 +1479,10 @@
     canvas.addEventListener('mouseleave', function () {
       if (chartTooltip) chartTooltip.setAttribute('hidden', '');
     });
-    document.addEventListener('themechange', drawChart);
+    if (!chartThemeBound) {
+      document.addEventListener('themechange', drawChart);
+      chartThemeBound = true;
+    }
   }
 
   /* ----------------------------------------------------------- dashboard */
@@ -1491,28 +1536,197 @@
     }
   }
 
+  var dashboardPollTimer = null;
+  var dashboardPollActive = false;
+
+  function stopDashboardPolling() {
+    dashboardPollActive = false;
+    if (dashboardPollTimer) {
+      window.clearTimeout(dashboardPollTimer);
+      dashboardPollTimer = null;
+    }
+  }
+
+  function scheduleDashboardTick() {
+    if (!dashboardPollActive || document.hidden) return;
+    if (dashboardPollTimer) window.clearTimeout(dashboardPollTimer);
+    dashboardPollTimer = window.setTimeout(runDashboardTick, 15000);
+  }
+
+  function runDashboardTick() {
+    if (!dashboardPollActive) return;
+    api('/api/admin/dashboard').then(function (payload) {
+      if (dashboardPollActive) applyDashboardStats(payload);
+    }).catch(function () {
+      /* polling errors stay silent; explicit actions surface their own errors */
+    }).then(scheduleDashboardTick);
+  }
+
   function initDashboardPolling() {
+    stopDashboardPolling();
     if (!document.getElementById('dashboard-page')) return;
-    var timer = null;
-    var stopped = false;
-    function schedule() {
-      if (stopped || document.hidden) return;
-      timer = window.setTimeout(tick, 15000);
-    }
-    function tick() {
-      api('/api/admin/dashboard').then(function (payload) {
-        applyDashboardStats(payload);
-      }).catch(function () {
-        /* polling errors stay silent; explicit actions surface their own errors */
-      }).then(schedule);
-    }
-    document.addEventListener('visibilitychange', function () {
-      if (!document.hidden) {
-        window.clearTimeout(timer);
-        tick();
+    dashboardPollActive = true;
+    scheduleDashboardTick();
+  }
+
+  document.addEventListener('visibilitychange', function () {
+    if (!dashboardPollActive) return;
+    if (document.hidden) {
+      if (dashboardPollTimer) {
+        window.clearTimeout(dashboardPollTimer);
+        dashboardPollTimer = null;
       }
+      return;
+    }
+    runDashboardTick();
+  });
+
+  /* ------------------------------------------------------- fast navigation */
+  var navCache = new Map();
+  var navInFlight = new Map();
+  var navSequence = 0;
+  var navProgress = document.getElementById('nav-progress');
+
+  function isNavigableLink(link) {
+    if (!link || link.hasAttribute('target') || link.hasAttribute('download')) return false;
+    if (link.getAttribute('data-action') || link.getAttribute('data-modal-open')) return false;
+    var href = link.getAttribute('href') || '';
+    if (!href || href.charAt(0) === '#' || href.indexOf('mailto:') === 0 || href.indexOf('javascript:') === 0) return false;
+    var url;
+    try {
+      url = new URL(href, window.location.href);
+    } catch (error) {
+      return false;
+    }
+    if (url.origin !== window.location.origin) return false;
+    if (url.pathname === window.location.pathname && url.search === window.location.search) return false;
+    var path = url.pathname;
+    if (path.indexOf('/api/') === 0 || path.indexOf('/static/') === 0) return false;
+    if (path === '/logout' || path === '/login' || path === '/favicon.ico') return false;
+    if (path.indexOf('/docs') === 0 || path.indexOf('/telegram/') === 0) return false;
+    return true;
+  }
+
+  function cachePage(url, html) {
+    navCache.set(url, { html: html, at: Date.now() });
+    while (navCache.size > 20) {
+      var oldest = navCache.keys().next();
+      if (oldest.done) break;
+      navCache.delete(oldest.value);
+    }
+  }
+
+  function fetchPage(url) {
+    var cached = navCache.get(url);
+    if (cached && Date.now() - cached.at < 30000) {
+      return Promise.resolve(cached.html);
+    }
+    if (navInFlight.has(url)) return navInFlight.get(url);
+    var request = fetch(url, {
+      credentials: 'same-origin',
+      headers: { 'Accept': 'text/html', 'X-TGSearch-Navigation': '1' }
+    }).then(function (response) {
+      if (!response.ok) throw new Error('HTTP ' + response.status);
+      var finalUrl = new URL(response.url);
+      if (finalUrl.pathname === '/login') throw new Error('需要重新登录');
+      var type = response.headers.get('content-type') || '';
+      if (type.indexOf('text/html') === -1) throw new Error('不是 HTML 页面');
+      return response.text();
+    }).then(function (html) {
+      cachePage(url, html);
+      return html;
+    }).finally(function () {
+      navInFlight.delete(url);
     });
-    schedule();
+    navInFlight.set(url, request);
+    return request;
+  }
+
+  function prefetchPage(url) {
+    if (navCache.has(url) || navInFlight.has(url)) return;
+    fetchPage(url).catch(function () { /* prefetch errors are silent */ });
+  }
+
+  function setNavProgress(active) {
+    if (navProgress) navProgress.classList.toggle('is-active', !!active);
+    document.documentElement.classList.toggle('is-navigating', !!active);
+  }
+
+  function closeTransientLayers() {
+    $$('.modal-layer').forEach(function (layer) {
+      if (!layer.hasAttribute('hidden')) layer.setAttribute('hidden', '');
+    });
+    document.body.classList.remove('modal-open');
+    closeMenus(null);
+  }
+
+  function swapPage(html, url, push) {
+    var doc = new DOMParser().parseFromString(html, 'text/html');
+    var newMain = doc.querySelector('.app__main');
+    if (!newMain || doc.querySelector('.auth-shell')) throw new Error('无法加载后台页面');
+    var currentNav = $('.sidebar__nav');
+    var newNav = doc.querySelector('.sidebar__nav');
+    var navScroll = currentNav ? currentNav.scrollTop : 0;
+    closeTransientLayers();
+    if (currentNav && newNav) {
+      currentNav.innerHTML = newNav.innerHTML;
+      currentNav.scrollTop = navScroll;
+    }
+    var currentFooter = $('.sidebar__footer');
+    var newFooter = doc.querySelector('.sidebar__footer');
+    if (currentFooter && newFooter) currentFooter.innerHTML = newFooter.innerHTML;
+    var currentMain = $('.app__main');
+    if (!currentMain) throw new Error('后台布局缺失');
+    currentMain.replaceWith(document.importNode(newMain, true));
+    var currentModals = document.getElementById('page-modals');
+    var newModals = doc.getElementById('page-modals');
+    if (currentModals) currentModals.innerHTML = newModals ? newModals.innerHTML : '';
+    document.title = doc.title || document.title;
+    if (push) window.history.pushState({ tgsearch: true, url: url }, '', url);
+    setSidebar(false);
+    window.scrollTo(0, 0);
+    initPage();
+  }
+
+  function navigate(url, options) {
+    var opts = options || {};
+    var sequence = ++navSequence;
+    setNavProgress(true);
+    return fetchPage(url).then(function (html) {
+      if (sequence !== navSequence) return;
+      swapPage(html, url, opts.push !== false);
+    }).catch(function () {
+      if (sequence !== navSequence) return;
+      window.location.href = url;
+    }).finally(function () {
+      if (sequence === navSequence) setNavProgress(false);
+    });
+  }
+
+  function initNavigation() {
+    document.addEventListener('click', function (event) {
+      if (event.defaultPrevented || event.button !== 0) return;
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+      var link = event.target.closest('a[href]');
+      if (!link || !isNavigableLink(link)) return;
+      event.preventDefault();
+      navigate(link.href);
+    });
+
+    var prefetchTimer = null;
+    document.addEventListener('pointerover', function (event) {
+      var link = event.target.closest('a[href]');
+      if (!link || !link.closest('.sidebar, .topbar') || !isNavigableLink(link)) return;
+      if (prefetchTimer) window.clearTimeout(prefetchTimer);
+      prefetchTimer = window.setTimeout(function () { prefetchPage(link.href); }, 140);
+    }, { passive: true });
+    document.addEventListener('focusin', function (event) {
+      var link = event.target.closest('a[href]');
+      if (link && isNavigableLink(link)) prefetchPage(link.href);
+    });
+    window.addEventListener('popstate', function () {
+      navigate(window.location.href, { push: false });
+    });
   }
 
   /* ------------------------------------------------------------ page init */
@@ -1571,7 +1785,9 @@
     });
   }
 
-  function init() {
+  function initPage() {
+    updateSidebarCollapseButton();
+    initSidebarLabels();
     initChart();
     initDashboardPolling();
     initQueryFlash();
@@ -1581,6 +1797,11 @@
     if (active && active.classList.contains('modal-layer')) active.blur();
   }
 
+  function init() {
+    initNavigation();
+    initPage();
+  }
+
   /* expose a tiny surface for debugging / future inline scripts */
   window.tgsearch = {
     api: api,
@@ -1588,7 +1809,10 @@
     escapeHtml: escapeHtml,
     confirm: confirmDialog,
     openModal: openModal,
-    closeModal: closeModalByName
+    closeModal: closeModalByName,
+    navigate: navigate,
+    initPage: initPage,
+    prefetch: prefetchPage
   };
   window.toast = toast;
 

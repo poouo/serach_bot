@@ -16,10 +16,15 @@
     if (saved === 'dark' || saved === 'light') theme = saved;
   } catch (err) { /* storage may be disabled */ }
   document.documentElement.setAttribute('data-theme', theme);
+  try {
+    if (window.localStorage.getItem('tgsearch-sidebar-collapsed') === '1') {
+      document.documentElement.classList.add('sidebar-collapsed');
+    }
+  } catch (err) { /* storage may be disabled */ }
 })();
 </script>
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232f9e88' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m22 2-7 20-4-9-9-4Z'/%3E%3Cpath d='M22 2 11 13'/%3E%3C/svg%3E">
-<link rel="stylesheet" href="/static/css/admin.css">
+<link rel="stylesheet" href="/static/css/admin.css?v={{ version }}">
 </head>
 <body>
 {% from "macros.html" import icon, badge, status_badge, avatar, empty_state %}
@@ -28,6 +33,7 @@
 {% set crawl_status = crawl_status|default({}) %}
 {% set admin_username = admin_username|default('admin') %}
 <a class="skip-link" href="#main">跳到主要内容</a>
+<div class="nav-progress" id="nav-progress" aria-hidden="true"><span></span></div>
 <div class="app">
   <div class="drawer-backdrop" data-action="sidebar-close" aria-hidden="true"></div>
 
@@ -40,6 +46,7 @@
           <small>Telegram 频道搜索</small>
         </span>
       </a>
+      <button type="button" class="icon-btn sidebar__collapse" data-action="sidebar-collapse" aria-label="收起侧栏" title="收起侧栏">{{ icon('chevron-left', 17) }}</button>
       <button type="button" class="icon-btn sidebar__close" data-action="sidebar-close" aria-label="关闭导航">{{ icon('x', 18) }}</button>
     </div>
 
@@ -149,8 +156,10 @@
 <div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="false"></div>
 <div id="modal-root" class="modal-layer" hidden></div>
 
+<div id="page-modals">
 {% block modals %}{% endblock %}
-<script src="/static/js/admin.js" defer></script>
+</div>
+<script src="/static/js/admin.js?v={{ version }}" defer></script>
 {% block scripts %}{% endblock %}
 </body>
 </html>
