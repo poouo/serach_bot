@@ -33,7 +33,7 @@
 
 **Telegram Bot**
 - 命令搜索 + 私聊直接发关键词搜索
-- Bot 搜索结果紧凑排版，摘要内容整段可点击直接打开原消息，支持「全部 / 文本 / 图片 / 视频」快捷筛选；分页使用小图标按钮，支持首页/末页直达
+- Bot 搜索结果紧凑排版，摘要约两行并整段可点击直接打开原消息，支持「全部 / 文本 / 图片 / 视频」快捷筛选；分页使用小图标按钮，支持首页/末页直达
 - 视频、语音、音频消息展示时长（新抓取消息），结果显示频道、日期、浏览量和媒体信息
 - **内联模式**：在任意聊天输入 @your_bot 关键词就能直接分享搜索结果
 - 翻页、每页条数、语言（中文/英文）、隐藏 NSFW 频道等用户设置
@@ -128,10 +128,10 @@ ghcr.io/poouo/serach_bot:latest
 curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/main/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
-如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.7.3`：
+如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.7.31`：
 
 ~~~bash
-curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.7.3/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
+curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.7.31/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
 > 不要使用 `curl ... | sudo bash`：安装脚本有交互菜单，管道方式会读不到终端输入。请先下载到 /tmp 再执行，或者 clone 后运行。
@@ -257,7 +257,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
 
 ## 版本、镜像与更新
 
-- 当前版本：应用 1.7.3，部署脚本 2.3.0
+- 当前版本：应用 1.7.31，部署脚本 2.3.0
 - GitHub Actions 工作流：.github/workflows/docker.yml
 - 构建平台：linux/amd64 与 linux/arm64（Docker Buildx + QEMU）
 - 镜像标签规则：
@@ -271,7 +271,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
   3. git push origin main --tags
   4. Actions 自动构建并推送镜像；服务器上执行 sudo bash deploy.sh 选择「更新」，按提示输入目标标签即可
 - 镜像地址：ghcr.io/poouo/serach_bot
-- 当前正式版本标签：1.7.3；部署/更新时可在脚本中输入 1.7.3 固定版本，默认使用 latest 跟随最新构建
+- 当前正式版本标签：1.7.31；部署/更新时可在脚本中输入 1.7.31 固定版本，默认使用 latest 跟随最新构建
 - 如果镜像包默认是私有的：到 GitHub 个人/组织 Packages 页面把包设为 Public，或在服务器上 docker login ghcr.io（脚本会在拉取失败时提示）
 
 ## GitHub Actions 自动构建镜像

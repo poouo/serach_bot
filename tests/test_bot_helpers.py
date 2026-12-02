@@ -152,6 +152,13 @@ def test_format_search_message_escapes_user_content():
     assert len(text) <= 3900
 
 
+def test_format_search_message_keeps_snippet_to_two_lines():
+    item = _sample_item(snippet_html="字" * 600)
+    text = format_search_message("zh", _sample_result(items=[item]), display_tz="Asia/Shanghai")
+    # 60 visible characters plus a possible ellipsis is about two phone lines.
+    assert text.count("字") <= 61
+
+
 def test_format_search_message_shows_media_and_duration():
     item = _sample_item(media_type="video", duration_seconds=65, snippet_html="短视频")
     text = format_search_message("zh", _sample_result(items=[item]), display_tz="Asia/Shanghai")

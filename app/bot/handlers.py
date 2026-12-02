@@ -46,7 +46,7 @@ logger = logging.getLogger("tgsearch.bot")
 
 MAX_MESSAGE_LENGTH = 3900
 MAX_SEARCH_ENTRY_SNIPPET = 180
-COMPACT_SNIPPET_LENGTH = 220
+COMPACT_SNIPPET_LENGTH = 60
 
 MEDIA_ICONS = {
     "photo": "🖼",
