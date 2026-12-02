@@ -20,7 +20,7 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 4
+SCHEMA_VERSION = 5
 
 SCHEMA_STATEMENTS: list[str] = [
     """
@@ -74,6 +74,17 @@ SCHEMA_STATEMENTS: list[str] = [
         media_url TEXT,
         thumb_url TEXT,
         duration_seconds INTEGER,
+        content_hash TEXT GENERATED ALWAYS AS (
+            CASE
+                WHEN text = '' AND COALESCE(media_url, '') = '' AND COALESCE(link_url, '') = ''
+                    THEN 'id:' || id::text
+                ELSE md5(
+                    text || chr(31) || COALESCE(media_type, '') || chr(31) ||
+                    COALESCE(media_url, '') || chr(31) || COALESCE(link_url, '') || chr(31) ||
+                    COALESCE(link_title, '') || chr(31) || COALESCE(link_description, '')
+                )
+            END
+        ) STORED,
         link_url TEXT,
         link_title TEXT,
         link_description TEXT,
@@ -94,6 +105,21 @@ SCHEMA_STATEMENTS: list[str] = [
     )
     """,
     "ALTER TABLE messages ADD COLUMN IF NOT EXISTS duration_seconds INTEGER",
+    """
+    ALTER TABLE messages ADD COLUMN IF NOT EXISTS content_hash TEXT GENERATED ALWAYS AS (
+        CASE
+            WHEN text = '' AND COALESCE(media_url, '') = '' AND COALESCE(link_url, '') = ''
+                THEN 'id:' || id::text
+            ELSE md5(
+                text || chr(31) || COALESCE(media_type, '') || chr(31) ||
+                COALESCE(media_url, '') || chr(31) || COALESCE(link_url, '') || chr(31) ||
+                COALESCE(link_title, '') || chr(31) || COALESCE(link_description, '')
+            )
+        END
+    ) STORED
+    """,
+    "CREATE INDEX IF NOT EXISTS idx_messages_content_hash ON messages (content_hash)",
+    "CREATE INDEX IF NOT EXISTS idx_messages_media_posted ON messages (media_type, posted_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_messages_channel_date ON messages (channel_id, posted_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_messages_date_desc ON messages (posted_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_messages_channel_msg ON messages (channel_id, msg_id)",

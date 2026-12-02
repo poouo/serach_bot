@@ -46,7 +46,7 @@ logger = logging.getLogger("tgsearch.bot")
 
 MAX_MESSAGE_LENGTH = 3900
 MAX_SEARCH_ENTRY_SNIPPET = 180
-COMPACT_SNIPPET_LENGTH = 140
+COMPACT_SNIPPET_LENGTH = 220
 
 MEDIA_ICONS = {
     "photo": "🖼",
@@ -249,12 +249,22 @@ def format_search_message(
         else:
             prefix = str(index) + ". " + channel_html
         meta_parts = [part for part in (date, media_meta) if part]
+        try:
+            views = int(item.get("views") or 0)
+        except (TypeError, ValueError):
+            views = 0
+        if views > 0:
+            meta_parts.append("👁 " + format_count(views))
         if meta_parts:
             prefix += " · " + " · ".join(meta_parts)
         snippet = _compact_snippet(item.get("snippet_html"))
         if not snippet:
             raw = WHITESPACE_RE.sub(" ", str(item.get("text") or "")).strip()
             snippet = _escape(truncate(raw, COMPACT_SNIPPET_LENGTH)) if raw else t(language, "no_text")
+        if url:
+            # Make the whole snippet tappable: Telegram supports nested HTML
+            # entities, so highlights inside the link remain bold.
+            snippet = '<a href="' + _escape(url, quote=True) + '">' + snippet + "</a>"
         entries.append(prefix + "\n" + snippet)
     body = header + "\n\n" + "\n\n".join(entries)
     if len(body) <= MAX_MESSAGE_LENGTH:

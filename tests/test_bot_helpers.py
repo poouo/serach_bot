@@ -145,6 +145,7 @@ def test_format_search_message_escapes_user_content():
     assert "&lt;b&gt;Demo&lt;/b&gt;" not in text
     assert "<mark>" not in text
     assert "<b>关键词</b>" in text
+    assert '<a href="https://t.me/demo_channel/42">' in text
     assert "https://t.me/demo_channel/42" in text
     assert "11-15" in text
     assert "demo_channel" in text

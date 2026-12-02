@@ -690,19 +690,14 @@ class SearchService:
 
 
 def _content_key_sql() -> str:
-    """SQL expression identifying *exactly* identical message content.
+    """Indexed generated column identifying exactly identical message content.
 
-    Text is compared byte-for-byte after the database stores it; media type,
-    media URL and link preview fields are included so a post that merely has
-    the same caption but different media/link is not merged.
+    The expression lives in PostgreSQL (messages.content_hash) so grouping can
+    use a btree index instead of hashing every matching row during a search.
+    Text is compared byte-for-byte; media and link fields are part of the key,
+    so a post with the same caption but different media/link is not merged.
     """
-    return (
-        "CASE WHEN m.text = '' AND COALESCE(m.media_url, '') = '' AND COALESCE(m.link_url, '') = '' "
-        "THEN 'id:' || m.id "
-        "ELSE md5(m.text || chr(31) || COALESCE(m.media_type, '') || chr(31) || "
-        "COALESCE(m.media_url, '') || chr(31) || COALESCE(m.link_url, '') || chr(31) || "
-        "COALESCE(m.link_title, '') || chr(31) || COALESCE(m.link_description, '')) END"
-    )
+    return "m.content_hash"
 
 
 def _representative_order(sort: str, *, has_rank: bool) -> str:
