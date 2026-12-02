@@ -118,10 +118,10 @@ ghcr.io/poouo/serach_bot:latest
 curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/main/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
-如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.2.0`：
+如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.2.1`：
 
 ~~~bash
-curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.2.0/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
+curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.2.1/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
 > 不要使用 `curl ... | sudo bash`：安装脚本有交互菜单，管道方式会读不到终端输入。请先下载到 /tmp 再执行，或者 clone 后运行。
@@ -136,7 +136,7 @@ sudo bash deploy.sh
 
 菜单会显示安装状态、应用/数据库容器状态、当前版本、镜像标签、访问端口、数据库端口、安装目录和数据目录；未安装时直接选择「安装」即可。安装过程不需要服务器上存在本项目源码。
 
-- **安装**：交互式选择安装/数据目录、应用端口、PostgreSQL 宿主机端口、管理员账号/密码、Bot Token、时区、抓取频率和镜像标签；自动创建 Docker 网络、PostgreSQL 数据卷、写 .env（权限 600），先启动并等待 PostgreSQL 就绪，再启动应用并等待健康检查
+- **安装**：只需要填写安装目录、应用端口、PostgreSQL 宿主机端口和可选的 Bot Token；管理员默认 admin/123456789，抓取频率/并发/回填/保留策略/屏蔽词等安装后到后台「系统设置」修改；时区/Bot 用户名/反向代理可编辑安装目录下的 .env
 - **更新应用**：显示当前版本；先用 pg_dump 在线备份数据库到 data/backups/pre-update-*.sql，再拉取新应用镜像并重建应用容器；新版本健康检查失败会自动回滚旧应用镜像
 - **卸载**：可选择仅删除应用容器、删除应用+数据库容器及镜像、或彻底删除容器/镜像/数据库卷/应用数据/配置；卸载时保留的数据可以在下次运行脚本时「恢复安装」
 - **状态 / 日志**：版本、应用与数据库健康状态、端口、数据占用与两个容器的最近日志
@@ -144,6 +144,8 @@ sudo bash deploy.sh
 PostgreSQL 只监听宿主机 **127.0.0.1:55432**（默认，非标准端口，可在安装时修改，脚本禁止使用 5432），因此不会和机器上已有的 PostgreSQL 冲突；容器内的应用通过 Docker 网络访问数据库，不经过宿主机端口。
 
 应用数据默认位于安装目录下的 data/（备份、日志、.secret_key）；PostgreSQL 数据保存在 Docker 命名卷 tgsearch-pgdata 中。安装目录默认是 /opt/tg-search（root）或 ~/tg-search（普通用户），可以自定义。
+
+安装完成后，抓取并发/间隔/回填/保留策略、全局屏蔽词、搜索词屏蔽、Bot 每页条数/限流等都可以在后台「系统设置」中调整，不需要重装。
 
 ### 3. 登录后台
 
@@ -211,7 +213,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
 
 ## 版本、镜像与更新
 
-- 当前版本：应用 1.2.0，部署脚本 2.1.0
+- 当前版本：应用 1.2.1，部署脚本 2.2.0
 - GitHub Actions 工作流：.github/workflows/docker.yml
 - 构建平台：linux/amd64 与 linux/arm64（Docker Buildx + QEMU）
 - 镜像标签规则：
@@ -225,7 +227,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
   3. git push origin main --tags
   4. Actions 自动构建并推送镜像；服务器上执行 sudo bash deploy.sh 选择「更新」，按提示输入目标标签即可
 - 镜像地址：ghcr.io/poouo/serach_bot
-- 当前正式版本标签：1.2.0；部署/更新时可在脚本中输入 1.2.0 固定版本，默认使用 latest 跟随最新构建
+- 当前正式版本标签：1.2.1；部署/更新时可在脚本中输入 1.2.1 固定版本，默认使用 latest 跟随最新构建
 - 如果镜像包默认是私有的：到 GitHub 个人/组织 Packages 页面把包设为 Public，或在服务器上 docker login ghcr.io（脚本会在拉取失败时提示）
 
 ## GitHub Actions 自动构建镜像

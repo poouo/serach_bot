@@ -13,7 +13,7 @@
 
 set -u
 
-SCRIPT_VERSION="2.1.0"
+SCRIPT_VERSION="2.2.0"
 IMAGE_REPO="ghcr.io/poouo/serach_bot"
 DEFAULT_TAG="latest"
 DEFAULT_ADMIN_PASSWORD="123456789"
@@ -642,7 +642,10 @@ write_new_env() {
 
 new_install_prompts() {
   hr
-  echo " 安装向导（直接回车使用默认值）"
+  echo " 快速安装"
+  echo " 大部分参数安装后可在后台「系统设置」修改，这里只确认必要项。"
+  echo
+
   ask "安装目录" "$DEFAULT_INSTALL_DIR"
   INSTALL_DIR="$ASK_RESULT"
   case "$INSTALL_DIR" in
@@ -661,13 +664,7 @@ new_install_prompts() {
     return 1
   fi
 
-  ask "应用数据目录（备份/日志/初始密码）" "$INSTALL_DIR/data"
-  DATA_DIR="$ASK_RESULT"
-  case "$DATA_DIR" in
-    /*) ;;
-    *) DATA_DIR="$PWD/$DATA_DIR" ;;
-  esac
-  mkdir -p "$DATA_DIR" 2>/dev/null || true
+  DATA_DIR="$INSTALL_DIR/data"
 
   while true; do
     ask "应用访问端口" "$DEFAULT_PORT"
@@ -700,76 +697,25 @@ new_install_prompts() {
   done
 
   while true; do
-    ask "管理员用户名" "admin"
-    ADMIN_USERNAME="$ASK_RESULT"
-    if valid_username "$ADMIN_USERNAME"; then break; fi
-    warn "用户名只能包含字母、数字、下划线、点和中划线"
-  done
-
-  ADMIN_PASSWORD_DEFAULT=0
-  while true; do
-    ask_secret "管理员密码（直接回车使用默认 123456789，登录后可在后台修改）"
-    ADMIN_PASSWORD="$ASK_RESULT"
-    if [ -z "$ADMIN_PASSWORD" ]; then
-      ADMIN_PASSWORD="$DEFAULT_ADMIN_PASSWORD"
-      ADMIN_PASSWORD_DEFAULT=1
-      break
-    fi
-    if valid_password "$ADMIN_PASSWORD"; then break; fi
-    warn "密码请使用 ASCII 字符，且不要包含空格、引号或反斜杠"
-  done
-
-  while true; do
-    ask "Bot Token（可留空，仅使用 Web 后台）" ""
+    ask "Bot Token（可留空，稍后编辑安装目录下的 .env 配置）" ""
     BOT_TOKEN="$ASK_RESULT"
     if [ -z "$BOT_TOKEN" ]; then break; fi
     if valid_bot_token "$BOT_TOKEN"; then break; fi
     warn "Token 格式应类似 123456789:AAxxxxxxxxxxxxxxxxx"
   done
+  BOT_USERNAME=""
 
-  while true; do
-    ask "Bot 用户名（不带 @，可留空）" ""
-    BOT_USERNAME="$ASK_RESULT"
-    BOT_USERNAME=$(printf '%s' "$BOT_USERNAME" | sed 's/^@//')
-    if [ -z "$BOT_USERNAME" ]; then break; fi
-    if valid_bot_username "$BOT_USERNAME"; then break; fi
-    warn "Bot 用户名格式不正确"
-  done
-
-  while true; do
-    ask "显示时区" "Asia/Shanghai"
-    DISPLAY_TZ="$ASK_RESULT"
-    if [ -d /usr/share/zoneinfo ] && [ ! -e "/usr/share/zoneinfo/$DISPLAY_TZ" ]; then
-      warn "找不到时区 $DISPLAY_TZ"
-      continue
-    fi
-    break
-  done
-
-  ask "对外访问地址（反向代理/HTTPS 时填写，可留空）" ""
-  BASE_URL="$ASK_RESULT"
-  case "$BASE_URL" in
-    *" "*|*"#"*) warn "地址不能包含空格或 #，已忽略"; BASE_URL="" ;;
-  esac
+  ADMIN_USERNAME="admin"
+  ADMIN_PASSWORD="$DEFAULT_ADMIN_PASSWORD"
+  ADMIN_PASSWORD_DEFAULT=1
+  DISPLAY_TZ="Asia/Shanghai"
+  BASE_URL=""
   TRUST_PROXY_HEADERS=0
-  if confirm "是否运行在反向代理（Nginx/Caddy）之后?" "N"; then TRUST_PROXY_HEADERS=1; fi
-
-  ask_int "抓取请求间隔（毫秒）" "1200" 0 60000
-  CRAWL_DELAY_MS="$ASK_RESULT"
-  ask_int "抓取并发频道数" "2" 1 8
-  CRAWL_CONCURRENCY="$ASK_RESULT"
-  ask_int "默认抓取周期（秒）" "900" 60 86400
-  CRAWL_INTERVAL_SECONDS="$ASK_RESULT"
-  ask_int "新频道首次回填页数" "15" 0 200
-  CRAWL_BACKFILL_PAGES="$ASK_RESULT"
-
-  while true; do
-    ask "应用镜像标签" "$DEFAULT_TAG"
-    IMAGE_TAG="$ASK_RESULT"
-    if printf '%s' "$IMAGE_TAG" | grep -Eq '^[A-Za-z0-9_.-]+$'; then break; fi
-    warn "镜像标签格式不正确"
-  done
-
+  CRAWL_DELAY_MS=1200
+  CRAWL_CONCURRENCY=2
+  CRAWL_INTERVAL_SECONDS=900
+  CRAWL_BACKFILL_PAGES=15
+  IMAGE_TAG="$DEFAULT_TAG"
   DB_PASSWORD=$(generate_password)
   DB_NAME="tgsearch"
   DB_USER="tgsearch"
@@ -780,22 +726,19 @@ new_install_prompts() {
   echo " 安装信息汇总"
   echo " 安装目录: $INSTALL_DIR"
   echo " 应用数据: $DATA_DIR"
-  echo " 访问端口: $HOST_PORT"
-  echo " 管理员: $ADMIN_USERNAME"
-  if [ "$ADMIN_PASSWORD_DEFAULT" = "1" ]; then
-    echo " 管理员密码: $DEFAULT_ADMIN_PASSWORD（默认，登录后请修改）"
-  else
-    echo " 管理员密码: 已设置"
-  fi
+  echo " 应用端口: $HOST_PORT"
+  echo " PostgreSQL: 127.0.0.1:$DB_HOST_PORT -> 容器内 5432"
+  echo " 管理员: $ADMIN_USERNAME / $DEFAULT_ADMIN_PASSWORD（默认密码，登录后请修改）"
   if [ -n "$BOT_TOKEN" ]; then
-    echo " Telegram Bot: 已配置"
+    echo " Telegram Bot: Token 已填写（用户名等可在 .env 再配置）"
   else
-    echo " Telegram Bot: 未配置（只运行 Web 后台）"
+    echo " Telegram Bot: 未配置（可稍后编辑安装目录下的 .env）"
   fi
   echo " 应用镜像: $IMAGE_REPO:$IMAGE_TAG"
-  echo " PostgreSQL: $DB_IMAGE，仅 127.0.0.1:$DB_HOST_PORT -> 5432"
-  echo " 数据库卷: $DB_VOLUME；数据库密码自动生成并写入 .env"
-  echo " 抓取: 并发 $CRAWL_CONCURRENCY，间隔 $CRAWL_DELAY_MS ms，周期 $CRAWL_INTERVAL_SECONDS s"
+  hr
+  echo " 以下参数安装后可在后台「系统设置」修改："
+  echo "   抓取频率、并发、单轮页数、历史回填、消息保留、屏蔽词等"
+  echo " 时区/Bot 用户名/反向代理等高级项可编辑安装目录下的 .env 后重启容器。"
   hr
   if [ "$CONTAINER_EXISTS" = "1" ] || [ "$DB_CONTAINER_EXISTS" = "1" ]; then
     err "检测到同名容器已存在，请先卸载或恢复安装。"
@@ -805,7 +748,7 @@ new_install_prompts() {
     err "检测到已有数据库卷 $DB_VOLUME。为避免密码/数据不匹配，请先彻底卸载，或手动备份后删除该卷。"
     return 1
   fi
-  if ! confirm "确认开始安装?" "Y"; then info "已取消安装。"; return 1; fi
+  if ! confirm "按以上默认值开始安装?" "Y"; then info "已取消安装。"; return 1; fi
   return 0
 }
 
