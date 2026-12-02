@@ -678,6 +678,49 @@
         reloadSoon(500);
       });
     },
+    'mtproto-send-code': function () {
+      return api('/api/admin/mtproto/login/start', { method: 'POST' }).then(function (result) {
+        var status = (result && result.status) || {};
+        toast(status.status === 'code_sent' ? '验证码已发送，请查看 Telegram' : '验证码请求已提交', 'success');
+      });
+    },
+    'mtproto-verify': function () {
+      var codeInput = document.getElementById('mtproto-code');
+      var passwordInput = document.getElementById('mtproto-password');
+      var code = codeInput ? codeInput.value.trim() : '';
+      if (!code) {
+        toast('请先填写 Telegram 验证码', 'warn');
+        return Promise.resolve();
+      }
+      var payload = { code: code, password: passwordInput ? passwordInput.value : '' };
+      return api('/api/admin/mtproto/login/verify', { method: 'POST', body: payload }).then(function (result) {
+        var status = (result && result.status) || {};
+        if (status.status === 'password_required') {
+          toast('该账号开启了两步验证，请填写密码后再点一次「验证并登录」', 'warn');
+          if (passwordInput) passwordInput.focus();
+          return;
+        }
+        toast('Telegram 用户账号登录成功', 'success');
+        reloadSoon(600);
+      });
+    },
+    'mtproto-check': function () {
+      return api('/api/admin/mtproto/check', { method: 'POST' }).then(function (result) {
+        var status = (result && result.status) || {};
+        if (status.connected && status.authorized) {
+          toast('连接正常，账号：' + (status.account || '已登录'), 'success');
+          reloadSoon(500);
+        } else {
+          toast('连接未就绪：' + (status.last_error || '请先登录或检查配置'), 'warn');
+        }
+      });
+    },
+    'mtproto-logout': function () {
+      return api('/api/admin/mtproto/logout', { method: 'POST' }).then(function () {
+        toast('已退出 Telegram 用户账号并清除本地会话', 'success');
+        reloadSoon(600);
+      });
+    },
     'theme-toggle': function () {
       toggleTheme();
     },

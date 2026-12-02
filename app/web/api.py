@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..config import RUNTIME_DEFAULTS, RUNTIME_SETTING_META
+from ..crawler.mtproto import MTProtoError
 from ..search_guard import BlockedSearchError
 from ..utils import (
     channel_url,
@@ -109,6 +110,19 @@ class SettingsPayload(BaseModel):
 
 class SiteConfigPayload(BaseModel):
     base_url: str = ""
+
+
+class MTProtoConfigPayload(BaseModel):
+    api_id: int | None = None
+    api_hash: str | None = None
+    phone: str | None = None
+    enabled: bool = False
+    crawl_source: str = "auto"
+
+
+class MTProtoVerifyPayload(BaseModel):
+    code: str = ""
+    password: str = ""
 
 
 class SettingsResetPayload(BaseModel):
@@ -613,6 +627,8 @@ def create_api_router(ctx) -> APIRouter:
         values = ctx.runtime.all()
         values.pop("bot_token", None)
         values.pop("bot_webhook_secret", None)
+        values.pop("mtproto_api_hash", None)
+        values.pop("mtproto_session", None)
         return values
 
     @admin_router.post("/settings")
@@ -680,6 +696,115 @@ def create_api_router(ctx) -> APIRouter:
             "base_url": raw,
             "webhook_url": (raw + "/telegram/webhook") if raw else "",
         }
+
+    @admin_router.get("/mtproto")
+    def mtproto_status(
+        request: Request,
+        admin: str = Depends(require_admin_api),
+    ):
+        return {"status": ctx.mtproto.status()}
+
+    @admin_router.post("/mtproto/check")
+    async def mtproto_check(
+        request: Request,
+        admin: str = Depends(require_admin_api),
+        _csrf: None = Depends(require_csrf),
+    ):
+        status = await ctx.mtproto.check()
+        audit(request, admin, "mtproto.check", detail="connected=%s" % bool(status.get("connected")))
+        return {"status": status}
+
+    def _normalize_mtproto_phone(raw: str) -> str:
+        value = re.sub(r"[^0-9+]", "", str(raw or ""))
+        if value.startswith("00"):
+            value = "+" + value[2:]
+        digits = value.lstrip("+")
+        if digits and not digits.isdigit():
+            raise HTTPException(status_code=400, detail="手机号格式不正确，请使用国际格式，例如 +8613800000000")
+        if digits and not (6 <= len(digits) <= 20):
+            raise HTTPException(status_code=400, detail="手机号长度不正确")
+        return ("+" if value.startswith("+") else "") + digits
+
+    @admin_router.post("/mtproto/config")
+    async def update_mtproto_config(
+        payload: MTProtoConfigPayload,
+        request: Request,
+        admin: str = Depends(require_admin_api),
+        _csrf: None = Depends(require_csrf),
+    ):
+        current_api_id = ctx.runtime.get_int("mtproto_api_id", 0)
+        current_api_hash = str(ctx.runtime.get("mtproto_api_hash", "") or "").strip()
+        current_phone = str(ctx.runtime.get("mtproto_phone", "") or "").strip()
+        api_id = current_api_id if payload.api_id is None else int(payload.api_id)
+        if api_id < 0:
+            raise HTTPException(status_code=400, detail="API ID 不正确")
+        api_hash = current_api_hash if payload.api_hash in (None, "") else str(payload.api_hash).strip()
+        if api_hash and not re.fullmatch(r"[0-9a-fA-F]{32}", api_hash):
+            raise HTTPException(status_code=400, detail="API Hash 应为 32 位十六进制字符串")
+        phone = current_phone if payload.phone in (None, "") else _normalize_mtproto_phone(str(payload.phone))
+        source = str(payload.crawl_source or "auto").lower()
+        if source not in {"auto", "web", "mtproto"}:
+            raise HTTPException(status_code=400, detail="采集方式不正确")
+        changed = (api_id, api_hash, phone) != (current_api_id, current_api_hash, current_phone)
+        ctx.runtime.update(
+            {
+                "mtproto_api_id": str(api_id) if api_id else "",
+                "mtproto_api_hash": api_hash,
+                "mtproto_phone": phone,
+                "mtproto_enabled": "1" if payload.enabled else "0",
+                "crawl_source": source,
+            }
+        )
+        if changed:
+            await ctx.mtproto.reset_session()
+            ctx.runtime.update({"mtproto_session": ""})
+        audit(
+            request,
+            admin,
+            "mtproto.configure",
+            detail="enabled=%s,source=%s,configured=%s" % (payload.enabled, source, bool(api_id and api_hash and phone)),
+        )
+        return {"status": ctx.mtproto.status()}
+
+    @admin_router.post("/mtproto/login/start")
+    async def mtproto_login_start(
+        request: Request,
+        admin: str = Depends(require_admin_api),
+        _csrf: None = Depends(require_csrf),
+    ):
+        try:
+            status = await ctx.mtproto.start_login(ctx.mtproto.api_id, ctx.mtproto.api_hash, ctx.mtproto.phone)
+        except MTProtoError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        audit(request, admin, "mtproto.login_start", detail="code_sent")
+        return {"status": status}
+
+    @admin_router.post("/mtproto/login/verify")
+    async def mtproto_login_verify(
+        payload: MTProtoVerifyPayload,
+        request: Request,
+        admin: str = Depends(require_admin_api),
+        _csrf: None = Depends(require_csrf),
+    ):
+        code = "".join(ch for ch in str(payload.code or "") if ch.isdigit())
+        if not code:
+            raise HTTPException(status_code=400, detail="请输入验证码")
+        try:
+            status = await ctx.mtproto.verify_login(code, str(payload.password or ""))
+        except MTProtoError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        audit(request, admin, "mtproto.login", detail="ok" if status.get("status") == "logged_in" else str(status.get("status")))
+        return {"status": status}
+
+    @admin_router.post("/mtproto/logout")
+    async def mtproto_logout(
+        request: Request,
+        admin: str = Depends(require_admin_api),
+        _csrf: None = Depends(require_csrf),
+    ):
+        status = await ctx.mtproto.logout()
+        audit(request, admin, "mtproto.logout")
+        return {"status": status}
 
     @admin_router.post("/bot")
     async def update_bot_config(

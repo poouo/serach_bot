@@ -223,6 +223,76 @@ def test_bot_config_can_be_saved_from_admin_panel(client):
     assert fake.reloads == 3
 
 
+def test_mtproto_config_can_be_saved_without_exposing_secrets(client):
+    csrf = _login(client)
+    headers = {"X-CSRF-Token": csrf}
+    ctx = client.app.state.ctx
+    api_hash = "abcdef0123456789abcdef0123456789"
+    response = client.post(
+        "/api/admin/mtproto/config",
+        json={
+            "api_id": 1234567,
+            "api_hash": api_hash,
+            "phone": "+8613800000000",
+            "enabled": True,
+            "crawl_source": "auto",
+        },
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert ctx.runtime.get("mtproto_api_id") == "1234567"
+    assert ctx.runtime.get("mtproto_api_hash") == api_hash
+    assert ctx.runtime.get("mtproto_phone") == "+8613800000000"
+    assert ctx.runtime.get_bool("mtproto_enabled") is True
+    assert ctx.runtime.get("crawl_source") == "auto"
+    assert api_hash not in response.text
+    assert "+8613800000000" not in response.text
+    assert "*" in response.text and "0000" in response.text
+
+    page = client.get("/settings")
+    assert page.status_code == 200
+    assert "Telegram 用户账号（MTProto）" in page.text
+    assert "用户 API" in page.text
+    assert api_hash not in page.text
+    assert "+8613800000000" not in page.text
+
+    # Changing credentials invalidates the stored login session.
+    ctx.runtime.update({"mtproto_session": "fake-session-string"})
+    changed = client.post(
+        "/api/admin/mtproto/config",
+        json={"api_id": 1234567, "api_hash": "0" * 32, "phone": "+8613800000001", "enabled": False, "crawl_source": "web"},
+        headers=headers,
+    )
+    assert changed.status_code == 200, changed.text
+    assert ctx.runtime.get("mtproto_session") == ""
+    assert ctx.runtime.get("crawl_source") == "web"
+    assert ctx.runtime.get_bool("mtproto_enabled") is False
+
+    invalid = client.post(
+        "/api/admin/mtproto/config",
+        json={"api_id": 1, "api_hash": "not-a-hash"},
+        headers=headers,
+    )
+    assert invalid.status_code == 400
+    invalid_source = client.post(
+        "/api/admin/mtproto/config",
+        json={"crawl_source": "invalid"},
+        headers=headers,
+    )
+    assert invalid_source.status_code == 400
+
+
+def test_mtproto_login_requires_saved_configuration(client):
+    csrf = _login(client)
+    headers = {"X-CSRF-Token": csrf}
+    status = client.get("/api/admin/mtproto")
+    assert status.status_code == 200
+    assert status.json()["status"]["configured"] is False
+    start = client.post("/api/admin/mtproto/login/start", headers=headers)
+    assert start.status_code == 400
+    assert "请先" in start.text
+
+
 def test_content_management_pages_and_rules(client):
     csrf = _login(client)
     headers = {"X-CSRF-Token": csrf}

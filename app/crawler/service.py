@@ -17,6 +17,7 @@ from ..content_filter import ContentFilter
 from ..repositories import Repo
 from .client import TelegramPreviewClient
 from .models import ParsedChannel
+from .mtproto import MTProtoAccount, MTProtoError
 from .parser import parse_channel_page
 
 logger = logging.getLogger("tgsearch.crawler")
@@ -79,6 +80,7 @@ class CrawlService:
         client: TelegramPreviewClient | None = None,
         alert_callback: AlertCallback | None = None,
         content_filter: ContentFilter | None = None,
+        mtproto: MTProtoAccount | None = None,
     ) -> None:
         self.settings = settings
         self.db = db
@@ -92,6 +94,7 @@ class CrawlService:
         )
         self.alert_callback = alert_callback
         self.content_filter = content_filter or ContentFilter(repo)
+        self.mtproto = mtproto
         self._scheduler_task: asyncio.Task | None = None
         self._tasks: set[asyncio.Task] = set()
         self._active: set[int] = set()
@@ -287,12 +290,7 @@ class CrawlService:
                     known_total = 0
                     for page_index in range(page_limit):
                         await self._throttle()
-                        fetch = await self.client.fetch_channel_page(username, before=cursor)
-                        if fetch.error:
-                            raise CrawlError(fetch.error, fetch.error)
-                        parsed = parse_channel_page(fetch.html, username)
-                        if not parsed.is_public:
-                            raise CrawlError(parsed.error or "private", "channel preview unavailable")
+                        parsed = await self._fetch_parsed(username, before=cursor)
                         if parsed_meta is None:
                             parsed_meta = parsed
                         if not parsed.messages:
@@ -330,12 +328,7 @@ class CrawlService:
                         if before is None:
                             break
                         await self._throttle()
-                        fetch = await self.client.fetch_channel_page(username, before=before)
-                        if fetch.error:
-                            raise CrawlError(fetch.error, fetch.error)
-                        parsed = parse_channel_page(fetch.html, username)
-                        if not parsed.is_public:
-                            raise CrawlError(parsed.error or "private", "channel preview unavailable")
+                        parsed = await self._fetch_parsed(username, before=before)
                         if parsed_meta is None:
                             parsed_meta = parsed
                         if not parsed.messages:
@@ -366,16 +359,7 @@ class CrawlService:
                     duration_ms=duration_ms,
                     next_crawl_at=next_crawl,
                     messages_new=messages_new,
-                    meta=(
-                        {
-                            "title": parsed_meta.title,
-                            "description": parsed_meta.description,
-                            "avatar_url": parsed_meta.avatar_url,
-                            "subscribers": parsed_meta.subscribers,
-                        }
-                        if parsed_meta
-                        else None
-                    ),
+                    meta=self._channel_meta(parsed_meta),
                     backfill_done=1 if reached_start else None,
                 )
                 self.repo.crawl_logs.finish(
@@ -485,6 +469,43 @@ class CrawlService:
             self._active.discard(channel_id)
 
     # -------------------------------------------------------------- helpers
+
+    async def _fetch_parsed(self, username: str, *, before: int | None = None) -> ParsedChannel:
+        """Fetch one page from MTProto (optional) or the public web preview."""
+        source = str(self.runtime.get("crawl_source", "auto") or "auto").lower()
+        if source not in {"auto", "web", "mtproto"}:
+            source = "auto"
+        use_mtproto = False
+        if self.mtproto is not None and source != "web" and self.runtime.get_bool("mtproto_enabled", False):
+            if source == "mtproto":
+                use_mtproto = True
+            else:
+                use_mtproto = bool(self.mtproto.session_configured and self.mtproto.configured)
+        if use_mtproto:
+            try:
+                return await self.mtproto.fetch_channel_page(username, before=before, limit=20)
+            except MTProtoError as exc:
+                if source == "mtproto":
+                    raise CrawlError(exc.kind, str(exc))
+                logger.warning("MTProto fetch failed for @%s (%s); falling back to web preview", username, exc)
+        fetch = await self.client.fetch_channel_page(username, before=before)
+        if fetch.error:
+            raise CrawlError(fetch.error, fetch.error)
+        parsed = parse_channel_page(fetch.html, username)
+        if not parsed.is_public:
+            raise CrawlError(parsed.error or "private", "channel preview unavailable")
+        return parsed
+
+    @staticmethod
+    def _channel_meta(parsed: ParsedChannel | None) -> dict[str, Any] | None:
+        if parsed is None:
+            return None
+        meta: dict[str, Any] = {}
+        for key in ("title", "description", "avatar_url", "subscribers"):
+            value = getattr(parsed, key, None)
+            if value not in (None, "", 0):
+                meta[key] = value
+        return meta or None
 
     async def _throttle(self) -> None:
         delay_ms = self.runtime.get_int("crawl_delay_ms", 1000)

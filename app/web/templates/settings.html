@@ -3,6 +3,7 @@
 {% set setting_groups = setting_groups|default([], true) %}
 {% set settings = settings|default({}, true) %}
 {% set bot_status = bot_status|default({}, true) %}
+{% set mtproto_status = mtproto_status|default({}, true) %}
 {% set tokens = tokens|default([], true) %}
 {% set server = server|default({}, true) %}
 {% set crawl_status = crawl_status|default({}, true) %}
@@ -10,7 +11,7 @@
 
 {% block title %}系统设置{% endblock %}
 {% block page_title %}系统设置{% endblock %}
-{% block page_subtitle %}抓取参数、Telegram Bot、API 令牌与系统信息{% endblock %}
+{% block page_subtitle %}抓取参数、Telegram Bot、用户 API、API 令牌与系统信息{% endblock %}
 
 {% block header_actions %}
 <a class="btn btn--ghost btn--sm" href="/docs" target="_blank" rel="noopener">{{ icon('terminal', 15) }}API 文档</a>
@@ -22,6 +23,7 @@
   <div class="tabs" role="tablist" aria-label="设置分区">
     <a class="tabs__item is-active" href="#crawl-settings">抓取与索引</a>
     <a class="tabs__item" href="#bot">Telegram Bot</a>
+    <a class="tabs__item" href="#mtproto">用户 API</a>
     <a class="tabs__item" href="#tokens">API 令牌 <span class="tabs__count">{{ tokens|length }}</span></a>
     <a class="tabs__item" href="#system-info">系统信息</a>
   </div>
@@ -167,6 +169,98 @@
           <div class="form-note form-note--warn mt-2">{{ icon('alert', 15) }}<span>最近错误：{{ bot_status.get('last_error') }}</span></div>
           {% endif %}
           <div class="form-note mt-2">{{ icon('info', 15) }}<span>保存后会自动停止并重启 Bot，不需要重建容器。Webhook 只需填写公网 HTTPS 地址，反向代理/代理服务器等仍可在 .env 中调整。</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+
+  <section class="card" id="mtproto">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('users', 16) }}Telegram 用户账号（MTProto）</p>
+        <p class="card__desc">可选的数据采集源：用真实用户账号读取公开频道历史，弥补公开网页预览的限流；默认关闭。</p>
+      </div>
+      <div class="card__actions">
+        {% if mtproto_status.get('session_configured') and mtproto_status.get('authorized') %}
+        {{ badge('已登录', 'success', true) }}
+        {% elif mtproto_status.get('session_configured') %}
+        {{ badge('会话已保存', 'info', true) }}
+        {% elif mtproto_status.get('configured') %}
+        {{ badge('待登录', 'warn', true) }}
+        {% else %}
+        {{ badge('未配置', 'muted', true) }}
+        {% endif %}
+      </div>
+    </div>
+    <div class="card__body">
+      <div class="grid grid--2">
+        <div>
+          <dl class="info-grid">
+            <div class="info-item"><dt>连接状态</dt><dd>{% if mtproto_status.get('session_configured') and mtproto_status.get('authorized') %}已登录{% elif mtproto_status.get('session_configured') %}已保存会话，抓取时连接{% elif mtproto_status.get('configured') %}已配置，待登录{% else %}未配置{% endif %}</dd></div>
+            <div class="info-item"><dt>账号</dt><dd>{% if mtproto_status.get('account') %}<span class="text-mono">{{ mtproto_status.get('account') }}</span>{% else %}—{% endif %}</dd></div>
+            <div class="info-item"><dt>API ID</dt><dd>{% if mtproto_status.get('api_id') %}{{ mtproto_status.get('api_id') }}{% else %}—{% endif %}</dd></div>
+            <div class="info-item"><dt>手机号</dt><dd>{% if mtproto_status.get('phone') %}<span class="text-mono">{{ mtproto_status.get('phone') }}</span>{% else %}—{% endif %}</dd></div>
+            <div class="info-item"><dt>采集方式</dt><dd>{% if mtproto_status.get('source') == 'mtproto' %}强制 MTProto{% elif mtproto_status.get('source') == 'web' %}仅网页预览{% else %}自动（优先 MTProto，失败回退网页）{% endif %}</dd></div>
+            <div class="info-item"><dt>启用状态</dt><dd>{% if mtproto_status.get('enabled') %}<span class="badge badge--success">已启用</span>{% else %}<span class="badge badge--muted">未启用</span>{% endif %}</dd></div>
+          </dl>
+          {% if mtproto_status.get('last_error') %}
+          <div class="form-note form-note--warn mt-2">{{ icon('alert', 15) }}<span>最近错误：{{ mtproto_status.get('last_error') }}</span></div>
+          {% endif %}
+          <div class="form-note form-note--warn mt-2">{{ icon('alert', 15) }}<span>MTProto 使用真实 Telegram 用户账号登录，存在被限流或限制的风险；仅建议在可信服务器、低频抓取公开频道时使用。会话和 API Hash 只保存在数据库，不会回显。</span></div>
+          <div class="form-note mt-2">{{ icon('info', 15) }}<span>API ID / API Hash 在 my.telegram.org 创建应用获取。登录完成后，建议到「抓取与索引」确认抓取间隔不要过低。</span></div>
+        </div>
+        <div>
+          <p class="strong text-sm mb-2">用户 API 配置</p>
+          <form class="js-api-form" data-endpoint="/api/admin/mtproto/config" data-method="POST" data-success="用户 API 配置已保存" data-reload="true">
+            <div class="field">
+              <label class="field__label" for="mtproto-api-id">API ID</label>
+              <input class="input" id="mtproto-api-id" name="api_id" type="number" min="1" step="1" value="{{ mtproto_status.get('api_id') or '' }}" placeholder="12345678">
+            </div>
+            <div class="field">
+              <label class="field__label" for="mtproto-api-hash">API Hash</label>
+              <input class="input text-mono" id="mtproto-api-hash" name="api_hash" type="password" autocomplete="new-password" placeholder="{% if mtproto_status.get('configured') %}已保存，留空保持不变{% else %}32 位十六进制字符串{% endif %}">
+            </div>
+            <div class="field">
+              <label class="field__label" for="mtproto-phone">手机号</label>
+              <input class="input text-mono" id="mtproto-phone" name="phone" type="tel" autocomplete="off" placeholder="{% if mtproto_status.get('phone') %}已保存 {{ mtproto_status.get('phone') }}，留空保持不变{% else %}+8613800000000（国际格式）{% endif %}">
+            </div>
+            <div class="field">
+              <label class="field__label" for="mtproto-source">采集数据源</label>
+              <select class="select" id="mtproto-source" name="crawl_source">
+                <option value="auto" {% if mtproto_status.get('source', 'auto') == 'auto' %}selected{% endif %}>自动：优先 MTProto，失败回退网页预览</option>
+                <option value="web" {% if mtproto_status.get('source') == 'web' %}selected{% endif %}>仅网页预览（默认，不需要账号）</option>
+                <option value="mtproto" {% if mtproto_status.get('source') == 'mtproto' %}selected{% endif %}>强制 MTProto（失败不抓取）</option>
+              </select>
+            </div>
+            <label class="switch mt-2">
+              <input type="checkbox" name="enabled" data-type="bool" {% if mtproto_status.get('enabled') %}checked{% endif %}>
+              <span class="switch__track"></span>
+              <span class="switch__label">启用 MTProto 采集</span>
+            </label>
+            <div class="form-actions mt-2">
+              <button type="submit" class="btn btn--primary btn--sm">{{ icon('check', 15) }}保存配置</button>
+            </div>
+          </form>
+
+          <div class="section-head mt-3" style="margin-bottom: 6px;"><div><h3 class="strong">账号登录</h3><p>先保存配置，再发送验证码。验证码会发到上面填写的 Telegram 账号。</p></div></div>
+          <div class="field">
+            <label class="field__label" for="mtproto-code">登录验证码</label>
+            <input class="input" id="mtproto-code" type="text" inputmode="numeric" autocomplete="one-time-code" placeholder="Telegram 收到的 5 位验证码">
+          </div>
+          <div class="field">
+            <label class="field__label" for="mtproto-password">两步验证密码（如有）</label>
+            <input class="input" id="mtproto-password" type="password" autocomplete="current-password" placeholder="没有开启两步验证可留空">
+          </div>
+          <div class="form-actions" style="display: flex; gap: 8px; flex-wrap: wrap;">
+            <button type="button" class="btn btn--secondary btn--sm" data-action="mtproto-send-code">{{ icon('send', 15) }}发送验证码</button>
+            <button type="button" class="btn btn--primary btn--sm" data-action="mtproto-verify">{{ icon('check', 15) }}验证并登录</button>
+            <button type="button" class="btn btn--ghost btn--sm" data-action="mtproto-check">{{ icon('shield', 15) }}检测连接</button>
+            {% if mtproto_status.get('session_configured') %}
+            <button type="button" class="btn btn--danger btn--sm" data-action="mtproto-logout" data-confirm="将退出当前 Telegram 用户账号并删除本地登录会话，确定继续？" data-confirm-title="退出用户账号" data-confirm-text="退出登录" data-confirm-danger>{{ icon('trash', 15) }}退出登录</button>
+            {% endif %}
+          </div>
+          <div class="form-note mt-2">{{ icon('info', 15) }}<span>验证码登录成功后会保存 Telethon 会话；如果账号开启了两步验证，先填验证码点一次「验证并登录」，再填密码点一次。</span></div>
         </div>
       </div>
     </div>

@@ -578,6 +578,8 @@ def create_web_router(ctx) -> APIRouter:
         current = ctx.runtime.all()
         current.pop("bot_token", None)
         current.pop("bot_webhook_secret", None)
+        current.pop("mtproto_api_hash", None)
+        current.pop("mtproto_session", None)
         groups = []
         for key, title, desc, keys in GROUP_DEFS:
             items = []
@@ -618,6 +620,7 @@ def create_web_router(ctx) -> APIRouter:
             setting_groups=groups,
             settings=current,
             bot_status=_bot_status(ctx),
+            mtproto_status=ctx.mtproto.status() if ctx.mtproto is not None else {},
             tokens=ctx.repo.api_tokens.list(),
             server=server,
             crawl_status=ctx.crawl.status(),

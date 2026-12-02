@@ -141,17 +141,21 @@ setting_groups: [{key, title, desc, items: [{key,label,type(bool/int/text),
   value,min,max,help}]}]
 settings: current raw dict
 bot_status: {configured:bool, enabled:bool, running:bool, username:str,
-  webhook_url:str, note:str}
+  webhook_url:str, webhook_secret_configured:bool, mode:str, last_error:str, note:str}
+mtproto_status: {configured:bool, enabled:bool, source:"auto"|"web"|"mtproto",
+  api_id:int, phone:masked, session_configured:bool, connected:bool,
+  authorized:bool, account:str, last_error:str}
 tokens: [{id,name,prefix,created_at,last_used_at,request_count,enabled}]
-server: {version,python,database,data_dir,db_size,base_url,display_tz,uptime,
-  started_at}
+server: {version,python,database,data_dir,db_size,base_url,webhook_suggested_url,
+  display_tz,uptime,started_at}
 crawl_status
 Form saves all runtime settings -> POST /api/admin/settings {values:{...}}
 Reset -> POST /api/admin/settings/reset. Create token -> POST
 /api/admin/tokens {name} returns {token: "tgs_..."} shown once in modal;
 delete -> DELETE /api/admin/tokens/<id>.
-Sections: 抓取与索引 (setting groups), Bot, API 令牌, 系统信息. Bot section can
-show setup steps (BotFather token in .env then restart) and webhook note.
+Sections: 抓取与索引 (setting groups), Telegram Bot, 用户 API (MTProto 用户账号),
+API 令牌, 系统信息. Bot/User API credentials are saved via their own JSON endpoints
+and never echoed back; User API login uses send-code / verify flows.
 
 ### logs.html
 active_tab ("crawl"|"search"|"audit"), crawl_logs, search_logs, audit_logs,

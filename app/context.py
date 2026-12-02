@@ -24,5 +24,6 @@ class AppContext:
     started_at: int = field(default_factory=lambda: int(time.time()))
     crawl: Any = None
     bot: Any = None
+    mtproto: Any = None
     maintenance: Any = None
     content_filter: Any = None

@@ -20,6 +20,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from .config import RUNTIME_DEFAULTS, RuntimeSettings, load_settings
 from .content_filter import ContentFilter
 from .context import AppContext
+from .crawler.mtproto import MTProtoAccount
 from .crawler.service import CrawlService
 from .db import Database
 from .repositories import Repo
@@ -109,6 +110,12 @@ def create_app(settings=None) -> FastAPI:
             "bot_webhook_url": settings.bot_webhook_url,
             "bot_webhook_secret": settings.bot_webhook_secret,
             "base_url": settings.base_url,
+            "crawl_source": (settings.crawl_source or "auto").lower(),
+            "mtproto_api_id": str(settings.mtproto_api_id) if settings.mtproto_api_id else "",
+            "mtproto_api_hash": settings.mtproto_api_hash,
+            "mtproto_phone": settings.mtproto_phone,
+            "mtproto_session": settings.mtproto_session,
+            "mtproto_enabled": "1" if settings.mtproto_enabled else "0",
         }
     )
     runtime = RuntimeSettings(db, runtime_defaults)
@@ -116,6 +123,7 @@ def create_app(settings=None) -> FastAPI:
     # the persisted value to the live Settings object before middleware/bot setup.
     settings.base_url = str(runtime.get("base_url", settings.base_url) or "")
     search = SearchService(db, runtime, display_tz=settings.display_tz)
+    mtproto = MTProtoAccount(settings, runtime)
     auth = AuthService(settings, repo)
     auth.bootstrap()
     content_filter = ContentFilter(repo)
@@ -129,6 +137,7 @@ def create_app(settings=None) -> FastAPI:
         auth=auth,
         templates=templates,
         content_filter=content_filter,
+        mtproto=mtproto,
     )
     ctx.started_at = int(time.time())
 
@@ -142,7 +151,12 @@ def create_app(settings=None) -> FastAPI:
         maintenance: MaintenanceService | None = None
         try:
             crawl = CrawlService(
-                settings=settings, db=db, repo=repo, runtime=runtime, content_filter=content_filter
+                settings=settings,
+                db=db,
+                repo=repo,
+                runtime=runtime,
+                content_filter=content_filter,
+                mtproto=ctx.mtproto,
             )
             ctx.crawl = crawl
             try:
@@ -189,13 +203,17 @@ def create_app(settings=None) -> FastAPI:
                     await bot.stop()
                 except Exception:
                     logger.exception("Error while stopping Telegram bot")
+            try:
+                await ctx.mtproto.close()
+            except Exception:
+                logger.debug("Error while closing MTProto client", exc_info=True)
             db.close()
 
     app = FastAPI(
         title=settings.app_name,
         description=(
-            "无需 Telegram 用户账号的公开频道搜索引擎。"
-            "爬虫通过 t.me/s 公开预览建立 PostgreSQL 全文索引，提供 Bot、Web 后台与 REST API。"
+            "默认通过 t.me/s 公开预览建立 PostgreSQL 全文索引，可选 MTProto 用户账号采集。"
+            "提供 Telegram Bot、Web 后台与 REST API。"
         ),
         version=__version__,
         lifespan=lifespan,

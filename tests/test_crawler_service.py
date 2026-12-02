@@ -8,7 +8,8 @@ from pathlib import Path
 import pytest
 
 from app.config import Settings
-from app.crawler.models import FetchPage
+from app.crawler.models import FetchPage, ParsedChannel, ParsedMessage
+from app.crawler.mtproto import MTProtoError
 from app.crawler.service import CrawlService
 from app.repositories import Repo
 from app.search import SearchService
@@ -62,7 +63,7 @@ def repo(db):
     return Repo(db)
 
 
-def _service(db, repo, runtime, settings, client, alerts=None) -> CrawlService:
+def _service(db, repo, runtime, settings, client, alerts=None, mtproto=None) -> CrawlService:
     async def alert_callback(channel, messages):
         if alerts is not None:
             alerts.append((channel["username"], len(messages)))
@@ -74,7 +75,53 @@ def _service(db, repo, runtime, settings, client, alerts=None) -> CrawlService:
         runtime=runtime,
         client=client,
         alert_callback=alert_callback,
+        mtproto=mtproto,
     )
+
+
+class FakeMTProto:
+    configured = True
+    session_configured = True
+
+    def __init__(self, error: str | None = None) -> None:
+        self.error = error
+        self.calls: list[tuple[str, int | None]] = []
+
+    async def fetch_channel_page(self, username: str, *, limit: int = 20, before: int | None = None) -> ParsedChannel:
+        self.calls.append((username, before))
+        if self.error:
+            raise MTProtoError(self.error, "fake mtproto failure")
+        return ParsedChannel(
+            username=username,
+            title="MTProto channel",
+            is_public=True,
+            messages=[ParsedMessage(msg_id=101, posted_at=1796000000, text="from mtproto")],
+            next_before=None,
+        )
+
+
+@pytest.mark.asyncio
+async def test_mtproto_source_is_used_when_enabled(db, repo, runtime, settings):
+    runtime.update({"crawl_source": "auto", "mtproto_enabled": "1", "crawl_delay_ms": "0"})
+    client = FakeClient("")
+    mtproto = FakeMTProto()
+    service = _service(db, repo, runtime, settings, client, mtproto=mtproto)
+    parsed = await service._fetch_parsed("demo")
+    assert parsed.title == "MTProto channel"
+    assert mtproto.calls == [("demo", None)]
+    assert client.calls == []
+
+
+@pytest.mark.asyncio
+async def test_auto_mtproto_failure_falls_back_to_web(db, repo, runtime, settings):
+    runtime.update({"crawl_source": "auto", "mtproto_enabled": "1", "crawl_delay_ms": "0"})
+    client = FakeClient((FIXTURES / "channel_telegram.html").read_text(encoding="utf-8"))
+    mtproto = FakeMTProto("unauthorized")
+    service = _service(db, repo, runtime, settings, client, mtproto=mtproto)
+    parsed = await service._fetch_parsed("telegram")
+    assert parsed.is_public
+    assert client.calls == [("telegram", None)]
+    assert mtproto.calls == [("telegram", None)]
 
 
 @pytest.mark.asyncio

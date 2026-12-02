@@ -1,6 +1,6 @@
 # TG Search Bot
 
-一个**不需要 Telegram 用户账号（小号）**的公开频道搜索机器人：通过匿名抓取 Telegram 公开频道预览页建立本地全文索引，同时提供 Telegram Bot、Web 管理后台和 REST API，app + PostgreSQL 双容器部署，一条交互式脚本即可完成。
+一个默认**不需要 Telegram 用户账号（小号）**的公开频道搜索机器人：通过匿名抓取 Telegram 公开频道预览页建立本地全文索引，同时提供 Telegram Bot、Web 管理后台和 REST API，app + PostgreSQL 双容器部署，一条交互式脚本即可完成。也支持在后台可选配置 MTProto 用户账号作为备用采集源。
 
 > 后台 UI 的设计语言参考了 Forwardx（侧栏分组、stat 卡片、oklch 主题变量、浅色/深色切换）。
 
@@ -18,10 +18,11 @@
 ## 核心特性
 
 **数据获取**
-- 只依赖公开的 t.me/s/<username> 网页预览，**无需登录、无需小号、无需 Telegram API ID**
+- 默认只依赖公开的 t.me/s/<username> 网页预览，**无需登录、无需小号、无需 Telegram API ID**
 - 支持公开频道增量抓取、历史消息回填、单频道独立周期、优先级、自动退避、连续失败自动停用
 - 从已索引消息里自动挖掘新的公开频道（频道发现），点击确认即可加入索引
 - 支持 HTTP/SOCKS 代理、UA 轮换、请求间隔与并发控制，降低被 t.me 限流的概率
+- **可选 MTProto 用户账号采集**：后台配置 api_id/api_hash 并验证码登录后，用真实用户账号拉取公开频道历史，网页预览被限流时可切换/自动回退
 
 **搜索**
 - PostgreSQL 全文索引（tsvector + GIN），中文沿用 bigram 分词（"人工智能"、"智能" 都能搜到），英文按单词/前缀匹配
@@ -44,7 +45,7 @@
 - 过滤规则：关键词或正则规则，抓取时直接丢弃（reject）或仅隐藏不参与搜索（hide），支持对已有数据一键回溯应用
 - 搜索词屏蔽：管理员配置敏感搜索词，Bot/内联/公开 API 命中后直接拒绝；支持普通关键词、正则和精确匹配
 - 频道发现、Bot 用户管理、抓取/搜索/审计日志
-- 运行时参数在线修改（无需重启）、Telegram Bot Token/用户名/启停在后台配置并自动重载、API Token 管理、数据库快照下载、JSONL 导出、频道导入、索引维护
+- 运行时参数在线修改（无需重启）、Telegram Bot Token/用户名/启停、MTProto 用户账号采集源在后台配置并自动重载、API Token 管理、数据库快照下载、JSONL 导出、频道导入、索引维护
 - 密码登录 + 登录限流 + CSRF + 审计日志，浅色/深色主题、移动端适配
 - 侧栏菜单预取 + 局部无刷新切换，页面切换更快；侧栏支持折叠为图标栏，状态本地记忆
 
@@ -77,11 +78,14 @@ Telegram 官方为公开频道提供了无需登录的网页预览页，例如�
 - 翻页：https://t.me/s/telegram?before=441
 - 单条消息永久链接：https://t.me/telegram/441
 
-本项目定时抓取这些页面（和普通访客浏览网页完全相同），解析消息文本、媒体类型、链接预览、浏览量和分页游标，写入 PostgreSQL 并建立 tsvector 全文索引。Bot、Web 和 API 都只查询本地索引，不会调用 Telegram 的用户 API，因此不存在“养号/封号”问题。
+本项目默认定时抓取这些页面（和普通访客浏览网页完全相同），解析消息文本、媒体类型、链接预览、浏览量和分页游标，写入 PostgreSQL 并建立 tsvector 全文索引。Bot、Web 和 API 都只查询本地索引。
+
+如果网页预览被限流，可在后台「系统设置 → 用户 API」可选启用 MTProto 用户账号采集：使用你自己的 api_id/api_hash 和手机号验证码登录，通过 Telegram 用户 API 读取公开频道历史。该模式默认关闭，不需要账号也能完整使用搜索功能；开启后会使用真实账号，存在被限流或限制的风险。
 
 ~~~mermaid
 flowchart LR
     A[t.me/s 公开预览页] -->|httpx 抓取 + 限速/重试/代理| B[HTML 解析器]
+    M[可选 MTProto 用户账号] -->|Telethon + 验证码登录| B
     B --> C[(PostgreSQL 容器)]
     C --> D[tsvector / GIN 全文索引]
     C --> E[搜索服务]
@@ -93,7 +97,7 @@ flowchart LR
     E --> J[关键词订阅提醒]
 ~~~
 
-**限制**：预览页只对“公开频道”开放（有 username、未被 Telegram 限制）。私密频道、群组、被限制地区/年龄内容的频道无法通过这种方式索引。项目不破解、不绕过任何访问控制。
+**限制**：默认网页预览只对“公开频道”开放（有 username、未被 Telegram 限制）。私密频道、群组、被限制地区/年龄内容的频道无法通过这种方式索引；MTProto 模式同样只用于有 username 的公开频道，不提供群组/私聊/私密频道采集。项目不破解、不绕过任何访问控制。
 
 ---
 
@@ -120,10 +124,10 @@ ghcr.io/poouo/serach_bot:latest
 curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/main/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
-如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.5.0`：
+如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.6.0`：
 
 ~~~bash
-curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.5.0/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
+curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.6.0/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
 > 不要使用 `curl ... | sudo bash`：安装脚本有交互菜单，管道方式会读不到终端输入。请先下载到 /tmp 再执行，或者 clone 后运行。
@@ -194,6 +198,28 @@ about - 关于
 
 > 隐私模式：私聊命令不受影响。若希望 Bot 在群组里读取普通消息做搜索，需要用 /setprivacy 关闭隐私模式，并自行承担群组消息被索引的风险；一般不建议。
 
+### 可选：MTProto 用户账号采集
+
+默认抓取**不使用 Bot API，也不使用用户账号**，只用 t.me/s/<频道> 公开网页预览。Bot API 本身只能让 Bot 接收消息，不能用来抓任意公开频道历史，所以这里的限制不是“Bot API 限流”，而是匿名网页预览的访问限制。
+
+如果公开预览被频繁限流，可以启用可选的 MTProto 用户账号采集：
+
+1. 打开 https://my.telegram.org → API development tools，创建应用，拿到 api_id 和 api_hash
+2. 登录后台 →「系统设置 → 用户 API」，填写 API ID / API Hash / 手机号并保存
+3. 点「发送验证码」，在 Telegram 收到验证码后填写，点「验证并登录」；如果账号开启了两步验证，再填写密码点一次
+4. 配置采集方式：
+   - **自动**：优先 MTProto，失败自动回退网页预览（推荐先试这个）
+   - **仅网页预览**：完全不使用账号
+   - **强制 MTProto**：MTProto 失败时该轮不抓取
+5. 打开「启用 MTProto 采集」并保存
+
+注意：
+
+- 这是**真实 Telegram 用户账号**，会话保存在数据库，属于敏感凭据；不要使用主力账号，不要分享数据库备份
+- 自动化读取频道可能触发 Telegram 风控，账号有被限流/限制的风险；请使用低频抓取并遵守 Telegram 服务条款
+- 只支持有 username 的公开频道；不支持群组、私聊、私密频道
+- 忘记/更换凭据时修改 API ID/Hash/手机号会自动清除旧会话，需要重新登录
+
 ---
 
 ## 从源码构建（可选）
@@ -216,7 +242,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
 
 ## 版本、镜像与更新
 
-- 当前版本：应用 1.5.0，部署脚本 2.3.0
+- 当前版本：应用 1.6.0，部署脚本 2.3.0
 - GitHub Actions 工作流：.github/workflows/docker.yml
 - 构建平台：linux/amd64 与 linux/arm64（Docker Buildx + QEMU）
 - 镜像标签规则：
@@ -230,7 +256,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
   3. git push origin main --tags
   4. Actions 自动构建并推送镜像；服务器上执行 sudo bash deploy.sh 选择「更新」，按提示输入目标标签即可
 - 镜像地址：ghcr.io/poouo/serach_bot
-- 当前正式版本标签：1.5.0；部署/更新时可在脚本中输入 1.5.0 固定版本，默认使用 latest 跟随最新构建
+- 当前正式版本标签：1.6.0；部署/更新时可在脚本中输入 1.6.0 固定版本，默认使用 latest 跟随最新构建
 - 如果镜像包默认是私有的：到 GitHub 个人/组织 Packages 页面把包设为 Public，或在服务器上 docker login ghcr.io（脚本会在拉取失败时提示）
 
 ## GitHub Actions 自动构建镜像
@@ -316,6 +342,12 @@ pytest -q
 | BOT_ENABLED | 1 | 仅首次启动默认值；后台可开关 |
 | BOT_WEBHOOK_URL | 空 | 首次启动默认值；后台 Bot 配置可直接填写，留空使用长轮询 |
 | BOT_WEBHOOK_SECRET | 空 | 首次启动默认值；后台可配置，用于校验 Telegram Webhook 请求 |
+| CRAWL_SOURCE | auto | 采集方式：auto/web/mtproto；后台「用户 API」可改 |
+| MTPROTO_ENABLED | 0 | 是否启用 MTProto 用户账号采集；仅首次默认值 |
+| MTPROTO_API_ID | 空 | MTProto 应用 API ID；推荐部署后在后台配置 |
+| MTPROTO_API_HASH | 空 | MTProto 应用 API Hash；推荐部署后在后台配置 |
+| MTPROTO_PHONE | 空 | 登录用手机号（国际格式） |
+| MTPROTO_SESSION | 空 | 登录后自动写入的 Telethon 会话；敏感凭据，勿外泄 |
 | CRAWL_ENABLED | 1 | 抓取调度总开关（后台可临时关闭） |
 | CRAWL_CONCURRENCY | 2 | 并发抓取频道数 |
 | CRAWL_DELAY_MS | 1200 | 页面请求间隔（毫秒） |
@@ -572,8 +604,9 @@ server {
 ## 常见问题（FAQ）
 
 **Q：添加频道后一直没消息 / 状态是“非公开”或“不存在”？**
-- 确认是公开频道且有 username；私有频道、群组、部分地区/年龄限制频道没有公开预览
+- 默认模式要求公开频道且有 username；私有频道、群组、部分地区/年龄限制频道没有公开预览
 - 用浏览器无痕模式打开 https://t.me/s/频道名 验证是否能看到消息；看不到就无法索引
+- 如果网页预览被限流，可在后台「系统设置 → 用户 API」可选配置 MTProto 用户账号作为采集源
 - 频道名拼写错误或频道已被删除会显示“不存在”
 - 被 t.me 限流会显示“异常”，系统会自动指数退避，可在频道详情手动重试
 
@@ -604,7 +637,7 @@ PostgreSQL + tsvector/GIN 在百万到千万级消息下可以正常工作，具
 - 增加 PostgreSQL 资源，或把搜索层替换为 Meilisearch/Elasticsearch（搜索接口集中在 app/search.py）
 
 **Q：能抓群组/私聊/私密频道吗？**
-不能。本项目只索引 Telegram 主动公开的频道预览页，不涉及用户账号、不绕过任何访问控制。
+不能。默认只索引 Telegram 主动公开的频道预览页；可选 MTProto 模式也只读取有 username 的公开频道，不提供群组、私聊、私密频道采集，不绕过任何访问控制。
 
 **Q：如何屏蔽垃圾广告或清理某个频道的数据？**
 - 想从源头拦截：在「过滤规则」新增关键词/正则规则，动作为 reject（丢弃）或 hide（隐藏），并点击「应用到已有数据」
@@ -643,7 +676,7 @@ PostgreSQL 使用独立命名卷 tgsearch-pgdata，不需要手动改权限。
 
 ## 合规与免责声明
 
-- 本项目通过 Telegram 官方公开网页预览获取公开频道内容，不需要也不支持登录 Telegram 用户账号
+- 本项目默认通过 Telegram 官方公开网页预览获取公开频道内容，不需要也不涉及用户账号；可选 MTProto 模式需要你自行提供真实账号并登录，风险由使用者承担
 - 请自行确认抓取和存储行为符合你所在地区的法律法规以及 Telegram 服务条款；不要用于侵犯隐私、绕过访问控制或传播违法内容
 - 频道内容版权归原作者所有；本工具仅提供索引与跳转，不存储媒体文件本体
 - 请合理设置抓取频率，避免对 Telegram 造成压力；因使用本项目产生的任何后果由使用者自行承担

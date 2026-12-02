@@ -151,6 +151,13 @@ class Settings:
     crawl_history_pages_per_run: int = 1
     crawl_proxy: str = ""
     crawl_user_agent: str = DEFAULT_USER_AGENT
+    crawl_source: str = "auto"
+
+    mtproto_api_id: int = 0
+    mtproto_api_hash: str = ""
+    mtproto_phone: str = ""
+    mtproto_session: str = ""
+    mtproto_enabled: bool = False
 
     database_url: str = ""
     db_host: str = "127.0.0.1"
@@ -248,6 +255,12 @@ def load_settings() -> Settings:
         crawl_history_pages_per_run=_env_int("CRAWL_HISTORY_PAGES_PER_RUN", 1),
         crawl_proxy=_env_str("CRAWL_PROXY"),
         crawl_user_agent=_env_str("CRAWL_USER_AGENT") or DEFAULT_USER_AGENT,
+        crawl_source=(_env_str("CRAWL_SOURCE", "auto") or "auto").lower(),
+        mtproto_api_id=_env_int("MTPROTO_API_ID", 0),
+        mtproto_api_hash=_env_str("MTPROTO_API_HASH"),
+        mtproto_phone=_env_str("MTPROTO_PHONE"),
+        mtproto_session=_env_str("MTPROTO_SESSION"),
+        mtproto_enabled=_env_bool("MTPROTO_ENABLED", False),
         database_url=_env_str("DATABASE_URL"),
         db_host=_env_str("DB_HOST", "127.0.0.1") or "127.0.0.1",
         db_port=_env_int("DB_PORT", 55432),
