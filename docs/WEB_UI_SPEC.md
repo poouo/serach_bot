@@ -154,8 +154,10 @@ Reset -> POST /api/admin/settings/reset. Create token -> POST
 /api/admin/tokens {name} returns {token: "tgs_..."} shown once in modal;
 delete -> DELETE /api/admin/tokens/<id>.
 Sections: 抓取与索引 (setting groups), Telegram Bot, 用户 API (MTProto 用户账号),
-API 令牌, 系统信息. Bot/User API credentials are saved via their own JSON endpoints
-and never echoed back; User API login uses send-code / verify flows.
+API 令牌, 系统信息. Only the active section is rendered server-side via
+GET /settings?tab=crawl|bot|mtproto|tokens|system (default crawl). Bot/User API
+credentials are saved via their own JSON endpoints and never echoed back; User API
+login uses send-code / verify flows.
 
 ### logs.html
 active_tab ("crawl"|"search"|"audit"), crawl_logs, search_logs, audit_logs,

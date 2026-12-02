@@ -7,27 +7,29 @@
 {% set tokens = tokens|default([], true) %}
 {% set server = server|default({}, true) %}
 {% set crawl_status = crawl_status|default({}, true) %}
+{% set active_tab = active_tab|default('crawl', true) %}
 {% set truthy_values = [true, 1, '1', 'true', 'yes', 'on'] %}
 
 {% block title %}系统设置{% endblock %}
 {% block page_title %}系统设置{% endblock %}
-{% block page_subtitle %}抓取参数、Telegram Bot、用户 API、API 令牌与系统信息{% endblock %}
+{% block page_subtitle %}{{ settings_subtitle|default('运行时参数修改后立即生效，无需重启') }}{% endblock %}
 
 {% block header_actions %}
 <a class="btn btn--ghost btn--sm" href="/docs" target="_blank" rel="noopener">{{ icon('terminal', 15) }}API 文档</a>
-<a class="btn btn--secondary btn--sm" href="#system-info">{{ icon('server', 15) }}系统信息</a>
+{% if active_tab != 'system' %}<a class="btn btn--secondary btn--sm" href="/settings?tab=system">{{ icon('server', 15) }}系统信息</a>{% endif %}
 {% endblock %}
 
 {% block content %}
 <div class="stack">
   <div class="tabs" role="tablist" aria-label="设置分区">
-    <a class="tabs__item is-active" href="#crawl-settings">抓取与索引</a>
-    <a class="tabs__item" href="#bot">Telegram Bot</a>
-    <a class="tabs__item" href="#mtproto">用户 API</a>
-    <a class="tabs__item" href="#tokens">API 令牌 <span class="tabs__count">{{ tokens|length }}</span></a>
-    <a class="tabs__item" href="#system-info">系统信息</a>
+    <a class="tabs__item{% if active_tab == 'crawl' %} is-active{% endif %}" href="/settings?tab=crawl">抓取与索引</a>
+    <a class="tabs__item{% if active_tab == 'bot' %} is-active{% endif %}" href="/settings?tab=bot">Telegram Bot</a>
+    <a class="tabs__item{% if active_tab == 'mtproto' %} is-active{% endif %}" href="/settings?tab=mtproto">用户 API</a>
+    <a class="tabs__item{% if active_tab == 'tokens' %} is-active{% endif %}" href="/settings?tab=tokens">API 令牌 <span class="tabs__count">{{ tokens|length }}</span></a>
+    <a class="tabs__item{% if active_tab == 'system' %} is-active{% endif %}" href="/settings?tab=system">系统信息</a>
   </div>
 
+  {% if active_tab == 'crawl' %}
   <section class="card" id="crawl-settings">
     <div class="card__header card__header--bordered">
       <div class="card__titles">
@@ -89,7 +91,9 @@
       {% endif %}
     </form>
   </section>
+  {% endif %}
 
+  {% if active_tab == 'bot' %}
   <section class="card" id="bot">
     <div class="card__header card__header--bordered">
       <div class="card__titles">
@@ -173,8 +177,9 @@
       </div>
     </div>
   </section>
+  {% endif %}
 
-
+  {% if active_tab == 'mtproto' %}
   <section class="card" id="mtproto">
     <div class="card__header card__header--bordered">
       <div class="card__titles">
@@ -265,7 +270,9 @@
       </div>
     </div>
   </section>
+  {% endif %}
 
+  {% if active_tab == 'tokens' %}
   <section class="card" id="tokens">
     <div class="card__header card__header--bordered">
       <div class="card__titles">
@@ -311,7 +318,9 @@
     </div>
     {% endif %}
   </section>
+  {% endif %}
 
+  {% if active_tab == 'system' %}
   <section class="card" id="system-info">
     <div class="card__header card__header--bordered">
       <div class="card__titles">
@@ -344,5 +353,6 @@
       <div class="form-note mt-2">{{ icon('info', 15) }}<span>PostgreSQL 数据保存在独立数据卷中；数据目录包含备份转储与日志文件，请纳入定期备份。</span></div>
     </div>
   </section>
+  {% endif %}
 </div>
 {% endblock %}

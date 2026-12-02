@@ -110,13 +110,24 @@ def _per_page(user: dict[str, Any] | None) -> int:
     return max(1, min(10, value))
 
 
+def _telegram_snippet(value: Any) -> str:
+    """Convert web-search <mark> highlights to a tag Telegram HTML accepts.
+
+    Telegram's HTML parse mode supports <b>, <i>, <u>, <s>, <code>, links and
+    spoilers, but not <mark>. Search snippets are generated for the Web UI with
+    <mark>; sending them to Telegram unchanged makes the Bot API reject the
+    whole message with "can't parse entities".
+    """
+    return str(value or "").replace("<mark>", "<b>").replace("</mark>", "</b>")
+
+
 def _message_text_content(lang: str, item: dict[str, Any], display_tz: str) -> str:
     title = _escape(item.get("channel_title") or item.get("channel_username") or "")
     date = format_posted_date(item.get("posted_at"), display_tz)
     header = "<b>" + title + "</b>" if title else ""
     if date:
         header = (header + " · " + date).strip(" ·")
-    body = str(item.get("snippet_html") or "")
+    body = _telegram_snippet(item.get("snippet_html"))
     if not body:
         raw = WHITESPACE_RE.sub(" ", str(item.get("text") or "")).strip()
         body = _escape(truncate(raw, MAX_SEARCH_ENTRY_SNIPPET)) if raw else t(lang, "no_text")
@@ -156,7 +167,7 @@ def format_search_message(
         if date:
             parts.append(date)
         meta = " · ".join(parts)
-        snippet = str(item.get("snippet_html") or "")
+        snippet = _telegram_snippet(item.get("snippet_html"))
         if not snippet:
             raw = WHITESPACE_RE.sub(" ", str(item.get("text") or "")).strip()
             snippet = _escape(truncate(raw, MAX_SEARCH_ENTRY_SNIPPET)) if raw else t(language, "no_text")

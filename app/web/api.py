@@ -104,6 +104,13 @@ class BlockUserPayload(BaseModel):
     blocked: bool = True
 
 
+AD_PRESET_NAME = "常见广告关键词（预设）"
+AD_PRESET_PATTERN = (
+    "加微信|加微|加V|加v|VX|vx|返佣|招商|代理|博彩|赌场|下注|刷单|兼职|"
+    "引流|私聊我|点击链接|扫码|优惠券|推广|广告合作|商务合作"
+)
+
+
 class SettingsPayload(BaseModel):
     values: dict[str, Any] = Field(default_factory=dict)
 
@@ -123,6 +130,10 @@ class MTProtoConfigPayload(BaseModel):
 class MTProtoVerifyPayload(BaseModel):
     code: str = ""
     password: str = ""
+
+
+class ContentRulePresetPayload(BaseModel):
+    action: str = "hide"
 
 
 class SettingsResetPayload(BaseModel):
@@ -554,6 +565,51 @@ def create_api_router(ctx) -> APIRouter:
         ctx.content_filter.invalidate()
         audit(request, admin, "content_rule.create", str(rule_id), pattern)
         return {"id": rule_id, "rule": ctx.repo.content_rules.get(rule_id)}
+
+    @admin_router.post("/content/rules/preset")
+    def create_content_rule_preset(
+        payload: ContentRulePresetPayload,
+        request: Request,
+        admin: str = Depends(require_admin_api),
+        _csrf: None = Depends(require_csrf),
+    ):
+        action = payload.action if payload.action in {"hide", "reject"} else "hide"
+        existing = next(
+            (rule for rule in ctx.repo.content_rules.list() if rule.get("pattern") == AD_PRESET_PATTERN),
+            None,
+        )
+        if existing:
+            ctx.repo.content_rules.update(
+                int(existing["id"]),
+                name=AD_PRESET_NAME,
+                match_type="keyword",
+                action=action,
+                enabled=1,
+            )
+            rule_id = int(existing["id"])
+            created = False
+        else:
+            rule_id = ctx.repo.content_rules.add(
+                name=AD_PRESET_NAME,
+                pattern=AD_PRESET_PATTERN,
+                match_type="keyword",
+                action=action,
+                enabled=True,
+            )
+            created = True
+        ctx.content_filter.invalidate()
+        audit(
+            request,
+            admin,
+            "content_rule.preset",
+            str(rule_id),
+            "action=%s,created=%s" % (action, created),
+        )
+        return {
+            "id": rule_id,
+            "created": created,
+            "rule": ctx.repo.content_rules.get(rule_id),
+        }
 
     @admin_router.patch("/content/rules/{rule_id}")
     def update_content_rule(

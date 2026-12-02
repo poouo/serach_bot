@@ -575,6 +575,16 @@ def create_web_router(ctx) -> APIRouter:
         admin, redirect = admin_or_redirect(request)
         if redirect:
             return redirect
+        tab_meta = {
+            "crawl": "抓取参数、调度频率与内容保留策略，保存后立即生效",
+            "bot": "Telegram Bot Token、Webhook 与运行状态",
+            "mtproto": "可选 MTProto 用户账号采集源与登录",
+            "tokens": "创建和管理第三方系统使用的 API 令牌",
+            "system": "运行时环境、访问地址与部署信息",
+        }
+        active_tab = str(request.query_params.get("tab") or "crawl").lower()
+        if active_tab not in tab_meta:
+            active_tab = "crawl"
         current = ctx.runtime.all()
         current.pop("bot_token", None)
         current.pop("bot_webhook_secret", None)
@@ -616,7 +626,8 @@ def create_web_router(ctx) -> APIRouter:
             "settings.html",
             admin_username=admin,
             page_title="系统设置",
-            page_subtitle="运行时参数修改后立即生效，无需重启",
+            page_subtitle=tab_meta[active_tab],
+            active_tab=active_tab,
             setting_groups=groups,
             settings=current,
             bot_status=_bot_status(ctx),

@@ -143,7 +143,8 @@ def test_format_search_message_escapes_user_content():
     assert "&lt;script&gt;" in text
     assert "<b>Demo</b>" not in text
     assert "&lt;b&gt;Demo&lt;/b&gt;" in text
-    assert "<mark>关键词</mark>" in text
+    assert "<mark>" not in text
+    assert "<b>关键词</b>" in text
     assert "https://t.me/demo_channel/42" in text
     assert "2023-11-15" in text
     assert len(text) <= 3900
@@ -178,6 +179,8 @@ def test_build_inline_results_metadata():
     content = article.input_message_content
     assert content.parse_mode == "HTML"
     assert "<script>" not in content.message_text
+    assert "<mark>" not in content.message_text
+    assert "<b>关键词</b>" in content.message_text
     assert "https://t.me/demo_channel/42" in content.message_text
 
 

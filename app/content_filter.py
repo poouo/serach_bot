@@ -44,6 +44,7 @@ class CompiledRule:
     match_type: str
     action: str
     regex: re.Pattern[str] | None = None
+    keywords: tuple[str, ...] = ()
 
 
 class ContentFilter:
@@ -64,10 +65,19 @@ class ContentFilter:
                 continue
             match_type = str(row.get("match_type") or "keyword").lower()
             regex = None
+            keywords: tuple[str, ...] = ()
             if match_type == "regex":
                 try:
                     regex = re.compile(pattern, re.IGNORECASE)
                 except re.error:
+                    continue
+            else:
+                # The admin UI documents '|' as an OR separator for keyword
+                # rules. Split here so one rule can hold e.g. "广告|推广|加微信".
+                keywords = tuple(
+                    part.strip().lower() for part in pattern.split("|") if part.strip()
+                )
+                if not keywords:
                     continue
             compiled.append(
                 CompiledRule(
@@ -76,6 +86,7 @@ class ContentFilter:
                     match_type=match_type,
                     action=str(row.get("action") or "reject").lower(),
                     regex=regex,
+                    keywords=keywords,
                 )
             )
         # Reject rules win over hide rules when both match.
@@ -111,7 +122,7 @@ class ContentFilter:
             if rule.regex is not None:
                 matched = bool(rule.regex.search(haystack))
             else:
-                matched = rule.pattern.lower() in lowered
+                matched = any(keyword in lowered for keyword in rule.keywords)
             if not matched:
                 continue
             if rule.action == "reject":

@@ -26,6 +26,25 @@
     </div>
   </div>
 
+  <section class="card">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('zap', 16) }}快速广告过滤</p>
+        <p class="card__desc">一键创建常见广告关键词规则，之后抓取到的命中消息会自动处理；可随时在下方规则列表停用或删除。</p>
+      </div>
+    </div>
+    <div class="card__body">
+      <div class="grid grid--2">
+        <div class="form-note">{{ icon('info', 15) }}<span>预设包含：加微信、加V、返佣、招商、代理、博彩、下注、刷单、兼职、引流、私聊我、点击链接、扫码、优惠券、推广、广告合作、商务合作等常见广告词。</span></div>
+        <div class="form-note form-note--warn">{{ icon('alert', 15) }}<span>关键词较宽泛，建议先用「隐藏」观察；确认误伤较少后再改为「丢弃」。历史数据可点右上角「应用到已有数据」处理。</span></div>
+      </div>
+      <div class="form-actions mt-2" style="display: flex; gap: 8px; flex-wrap: wrap;">
+        <button type="button" class="btn btn--primary btn--sm" data-action="rule-preset" data-mode="hide">{{ icon('eye-off', 15) }}添加广告过滤（隐藏）</button>
+        <button type="button" class="btn btn--secondary btn--sm" data-action="rule-preset" data-mode="reject">{{ icon('ban', 15) }}添加广告过滤（抓取丢弃）</button>
+      </div>
+    </div>
+  </section>
+
   <section class="stat-grid" aria-label="规则统计">
     <article class="stat-card tone-teal">
       <div class="stat-card__top"><span class="stat-card__icon">{{ icon('filter', 17) }}</span>规则总数</div>

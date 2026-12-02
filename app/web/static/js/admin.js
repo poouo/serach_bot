@@ -678,6 +678,13 @@
         reloadSoon(500);
       });
     },
+    'rule-preset': function (el) {
+      var mode = el.getAttribute('data-mode') === 'reject' ? 'reject' : 'hide';
+      return api('/api/admin/content/rules/preset', { method: 'POST', body: { action: mode } }).then(function (result) {
+        toast(result && result.created ? '已添加常见广告过滤规则' : '常见广告过滤规则已更新', 'success');
+        reloadSoon(400);
+      });
+    },
     'mtproto-send-code': function () {
       return api('/api/admin/mtproto/login/start', { method: 'POST' }).then(function (result) {
         var status = (result && result.status) || {};

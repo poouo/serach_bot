@@ -14,7 +14,7 @@
 
 {% block header_actions %}
 <button type="button" class="btn btn--secondary btn--sm" data-action="refresh-page">{{ icon('refresh', 15) }}刷新</button>
-<a class="btn btn--ghost btn--sm" href="/settings#bot">{{ icon('settings', 15) }}Bot 配置</a>
+<a class="btn btn--ghost btn--sm" href="/settings?tab=bot">{{ icon('settings', 15) }}Bot 配置</a>
 {% endblock %}
 
 {% block content %}
@@ -105,7 +105,7 @@
     {% if q %}
     {{ empty_state('users', '没有匹配的用户', '换个关键词试试。', '/users', '清空搜索') }}
     {% else %}
-    {{ empty_state('users', '还没有 Bot 用户', '配置 Telegram Bot 后，用户首次搜索会自动注册并出现在这里。', '/settings#bot', '前往 Bot 配置') }}
+    {{ empty_state('users', '还没有 Bot 用户', '配置 Telegram Bot 后，用户首次搜索会自动注册并出现在这里。', '/settings?tab=bot', '前往 Bot 配置') }}
     {% endif %}
     {% endif %}
   </section>

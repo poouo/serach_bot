@@ -193,7 +193,7 @@ def test_bot_config_can_be_saved_from_admin_panel(client):
     assert token not in response.text
     assert secret not in response.text
 
-    settings_page = client.get("/settings")
+    settings_page = client.get("/settings?tab=bot")
     assert settings_page.status_code == 200
     assert "Bot 配置" in settings_page.text
     assert site_data["webhook_url"] in settings_page.text
@@ -249,7 +249,7 @@ def test_mtproto_config_can_be_saved_without_exposing_secrets(client):
     assert "+8613800000000" not in response.text
     assert "*" in response.text and "0000" in response.text
 
-    page = client.get("/settings")
+    page = client.get("/settings?tab=mtproto")
     assert page.status_code == 200
     assert "Telegram 用户账号（MTProto）" in page.text
     assert "用户 API" in page.text
@@ -378,6 +378,46 @@ def test_blocked_search_terms_for_public_api(client):
     settings = client.get("/settings")
     assert settings.status_code == 200
     assert "搜索词屏蔽" in settings.text
+
+
+def test_settings_tabs_render_separate_sections(client):
+    _login(client)
+    crawl = client.get("/settings")
+    assert crawl.status_code == 200
+    assert 'id="crawl-settings"' in crawl.text
+    assert 'id="bot"' not in crawl.text
+    assert 'id="tokens"' not in crawl.text
+    bot = client.get("/settings?tab=bot")
+    assert bot.status_code == 200
+    assert 'id="bot"' in bot.text
+    assert 'id="crawl-settings"' not in bot.text
+    system = client.get("/settings?tab=system")
+    assert system.status_code == 200
+    assert 'id="system-info"' in system.text
+    assert 'id="mtproto"' not in system.text
+    invalid = client.get("/settings?tab=does-not-exist")
+    assert invalid.status_code == 200
+    assert 'id="crawl-settings"' in invalid.text
+
+
+def test_ad_filter_preset_is_idempotent(client):
+    csrf = _login(client)
+    headers = {"X-CSRF-Token": csrf}
+    ctx = client.app.state.ctx
+    first = client.post("/api/admin/content/rules/preset", json={"action": "hide"}, headers=headers)
+    assert first.status_code == 200, first.text
+    data = first.json()
+    assert data["created"] is True
+    assert data["rule"]["pattern"]
+    assert data["rule"]["action"] == "hide"
+    rule_id = data["id"]
+    second = client.post("/api/admin/content/rules/preset", json={"action": "reject"}, headers=headers)
+    assert second.status_code == 200, second.text
+    assert second.json()["created"] is False
+    assert second.json()["id"] == rule_id
+    assert ctx.repo.content_rules.get(rule_id)["action"] == "reject"
+    assert len(ctx.repo.content_rules.list()) == 1
+    assert ctx.content_filter.matches_any("加微信领取课程") is True
 
 
 def test_healthz(client):

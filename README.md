@@ -42,12 +42,13 @@
 - 频道管理：添加/批量导入/导出、抓取/回填、启停、标签、优先级、周期、错误状态
 - 搜索控制台：直接体验搜索语法、查看耗时与结果、删除违规消息
 - 内容管理：按关键词/频道/媒体类型/日期/隐藏状态筛选已抓数据，批量隐藏、取消隐藏、删除，按筛选条件批量清理
-- 过滤规则：关键词或正则规则，抓取时直接丢弃（reject）或仅隐藏不参与搜索（hide），支持对已有数据一键回溯应用
+- 过滤规则：关键词或正则规则，抓取时直接丢弃（reject）或仅隐藏不参与搜索（hide），支持对已有数据一键回溯应用；内置常见广告关键词一键预设
 - 搜索词屏蔽：管理员配置敏感搜索词，Bot/内联/公开 API 命中后直接拒绝；支持普通关键词、正则和精确匹配
 - 频道发现、Bot 用户管理、抓取/搜索/审计日志
 - 运行时参数在线修改（无需重启）、Telegram Bot Token/用户名/启停、MTProto 用户账号采集源在后台配置并自动重载、API Token 管理、数据库快照下载、JSONL 导出、频道导入、索引维护
 - 密码登录 + 登录限流 + CSRF + 审计日志，浅色/深色主题、移动端适配
 - 侧栏菜单预取 + 局部无刷新切换，页面切换更快；侧栏支持折叠为图标栏，状态本地记忆
+- 系统设置按「抓取与索引 / Telegram Bot / 用户 API / API 令牌 / 系统信息」分区独立页面，避免单页过长
 
 ---
 
@@ -124,10 +125,10 @@ ghcr.io/poouo/serach_bot:latest
 curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/main/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
-如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.6.0`：
+如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.6.1`：
 
 ~~~bash
-curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.6.0/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
+curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.6.1/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
 > 不要使用 `curl ... | sudo bash`：安装脚本有交互菜单，管道方式会读不到终端输入。请先下载到 /tmp 再执行，或者 clone 后运行。
@@ -242,7 +243,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
 
 ## 版本、镜像与更新
 
-- 当前版本：应用 1.6.0，部署脚本 2.3.0
+- 当前版本：应用 1.6.1，部署脚本 2.3.0
 - GitHub Actions 工作流：.github/workflows/docker.yml
 - 构建平台：linux/amd64 与 linux/arm64（Docker Buildx + QEMU）
 - 镜像标签规则：
@@ -256,7 +257,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
   3. git push origin main --tags
   4. Actions 自动构建并推送镜像；服务器上执行 sudo bash deploy.sh 选择「更新」，按提示输入目标标签即可
 - 镜像地址：ghcr.io/poouo/serach_bot
-- 当前正式版本标签：1.6.0；部署/更新时可在脚本中输入 1.6.0 固定版本，默认使用 latest 跟随最新构建
+- 当前正式版本标签：1.6.1；部署/更新时可在脚本中输入 1.6.1 固定版本，默认使用 latest 跟随最新构建
 - 如果镜像包默认是私有的：到 GitHub 个人/组织 Packages 页面把包设为 Public，或在服务器上 docker login ghcr.io（脚本会在拉取失败时提示）
 
 ## GitHub Actions 自动构建镜像

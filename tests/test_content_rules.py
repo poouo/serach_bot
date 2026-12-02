@@ -37,6 +37,15 @@ def test_content_filter_engine(repo):
     assert both.action == "reject"
 
 
+def test_keyword_rules_support_pipe_or(repo):
+    repo.content_rules.add(name="ads", pattern="广告|推广|加微信", action="hide")
+    content_filter = ContentFilter(repo)
+    assert content_filter.check("这里有广告").action == "hide"
+    assert content_filter.check("欢迎推广一下").action == "hide"
+    assert content_filter.check("请加微信领取").action == "hide"
+    assert content_filter.check("正常内容").action is None
+
+
 def test_invalid_regex_rule_is_ignored(repo):
     repo.content_rules.add(name="bad", pattern="([", match_type="regex", action="reject")
     content_filter = ContentFilter(repo)
