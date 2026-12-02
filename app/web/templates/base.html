@@ -1,0 +1,156 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="csrf-token" content="{{ csrf_token|default('') }}">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="TG Search 管理后台：公开频道抓取、搜索索引与运行监控">
+<title>{% block title %}{{ app_name|default('TG Search') }}{% endblock %} · {{ app_name|default('TG Search') }}</title>
+<script>
+/* Apply the stored theme before first paint to avoid a flash of the wrong theme. */
+(function () {
+  var theme = 'light';
+  try {
+    var saved = window.localStorage.getItem('tgsearch-theme');
+    if (saved === 'dark' || saved === 'light') theme = saved;
+  } catch (err) { /* storage may be disabled */ }
+  document.documentElement.setAttribute('data-theme', theme);
+})();
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232f9e88' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m22 2-7 20-4-9-9-4Z'/%3E%3Cpath d='M22 2 11 13'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/css/admin.css">
+</head>
+<body>
+{% from "macros.html" import icon, badge, status_badge, avatar, empty_state %}
+{% set current_path = current_path|default('/') %}
+{% set nav_badges = nav_badges|default({}) %}
+{% set crawl_status = crawl_status|default({}) %}
+{% set admin_username = admin_username|default('admin') %}
+<a class="skip-link" href="#main">跳到主要内容</a>
+<div class="app">
+  <div class="drawer-backdrop" data-action="sidebar-close" aria-hidden="true"></div>
+
+  <aside class="sidebar" id="sidebar" aria-label="侧边导航">
+    <div class="sidebar__brand">
+      <a class="brand" href="/">
+        <span class="brand__mark">{{ icon('paper-plane', 20) }}</span>
+        <span class="brand__text">
+          <strong>{{ app_name|default('TG Search') }}</strong>
+          <small>Telegram 频道搜索</small>
+        </span>
+      </a>
+      <button type="button" class="icon-btn sidebar__close" data-action="sidebar-close" aria-label="关闭导航">{{ icon('x', 18) }}</button>
+    </div>
+
+    <nav class="sidebar__nav">
+      <div class="nav-group">
+        <p class="nav-group__label">概览</p>
+        <a class="nav-item{% if current_path == '/' %} is-active{% endif %}" href="/"{% if current_path == '/' %} aria-current="page"{% endif %}>{{ icon('dashboard', 18) }}<span>仪表盘</span></a>
+        <a class="nav-item{% if current_path == '/search' %} is-active{% endif %}" href="/search"{% if current_path == '/search' %} aria-current="page"{% endif %}>{{ icon('search', 18) }}<span>搜索索引</span></a>
+      </div>
+      <div class="nav-group">
+        <p class="nav-group__label">内容</p>
+        <a class="nav-item{% if current_path == '/channels' or current_path.startswith('/channels/') %} is-active{% endif %}" href="/channels"{% if current_path.startswith('/channels') %} aria-current="page"{% endif %}>{{ icon('send', 18) }}<span>频道管理</span>{% if nav_badges.get('channels') %}<span class="nav-item__badge">{{ fmt_count(nav_badges.get('channels')) }}</span>{% endif %}</a>
+        <a class="nav-item{% if current_path == '/discovery' %} is-active{% endif %}" href="/discovery"{% if current_path == '/discovery' %} aria-current="page"{% endif %}>{{ icon('compass', 18) }}<span>频道发现</span>{% if nav_badges.get('discoveries') %}<span class="nav-item__badge nav-item__badge--accent">{{ fmt_count(nav_badges.get('discoveries')) }}</span>{% endif %}</a>
+        <a class="nav-item{% if current_path == '/content' %} is-active{% endif %}" href="/content"{% if current_path == '/content' %} aria-current="page"{% endif %}>{{ icon('layers', 18) }}<span>内容管理</span></a>
+        <a class="nav-item{% if current_path == '/filters' %} is-active{% endif %}" href="/filters"{% if current_path == '/filters' %} aria-current="page"{% endif %}>{{ icon('filter', 18) }}<span>过滤规则</span></a>
+        <a class="nav-item{% if current_path == '/users' %} is-active{% endif %}" href="/users"{% if current_path == '/users' %} aria-current="page"{% endif %}>{{ icon('users', 18) }}<span>Bot 用户</span>{% if nav_badges.get('users') %}<span class="nav-item__badge">{{ fmt_count(nav_badges.get('users')) }}</span>{% endif %}</a>
+      </div>
+      <div class="nav-group">
+        <p class="nav-group__label">系统</p>
+        <a class="nav-item{% if current_path == '/logs' %} is-active{% endif %}" href="/logs"{% if current_path == '/logs' %} aria-current="page"{% endif %}>{{ icon('logs', 18) }}<span>运行日志</span></a>
+        <a class="nav-item{% if current_path == '/backup' %} is-active{% endif %}" href="/backup"{% if current_path == '/backup' %} aria-current="page"{% endif %}>{{ icon('database', 18) }}<span>备份与导出</span></a>
+        <a class="nav-item{% if current_path == '/settings' %} is-active{% endif %}" href="/settings"{% if current_path == '/settings' %} aria-current="page"{% endif %}>{{ icon('settings', 18) }}<span>系统设置</span></a>
+        <a class="nav-item{% if current_path == '/account' %} is-active{% endif %}" href="/account"{% if current_path == '/account' %} aria-current="page"{% endif %}>{{ icon('shield', 18) }}<span>账户安全</span></a>
+      </div>
+    </nav>
+
+    <div class="sidebar__footer">
+      <a class="crawl-pill{% if crawl_status.get('active') %} crawl-pill--active{% endif %}" href="/logs?tab=crawl" title="抓取调度状态">
+        <span class="crawl-pill__dot" aria-hidden="true"></span>
+        <span class="crawl-pill__text">{% if crawl_status.get('active') %}抓取进行中{% else %}调度空闲{% endif %}</span>
+        <span class="crawl-pill__meta">待抓 {{ fmt_count(crawl_status.get('pending', 0)) }}</span>
+      </a>
+      <div class="account-card">
+        {{ avatar(admin_username, '', 34) }}
+        <span class="account-card__info">
+          <strong>{{ admin_username }}</strong>
+          <small>管理员</small>
+        </span>
+        <a class="icon-btn" href="/account" title="账户设置" aria-label="账户设置">{{ icon('user', 17) }}</a>
+        <a class="icon-btn icon-btn--danger" href="/logout" data-action="logout-confirm" title="退出登录" aria-label="退出登录">{{ icon('logout', 17) }}</a>
+      </div>
+    </div>
+  </aside>
+
+  <div class="app__main">
+    <header class="topbar">
+      <div class="topbar__left">
+        <button type="button" class="icon-btn topbar__menu" data-action="sidebar-toggle" aria-label="打开导航" aria-controls="sidebar" aria-expanded="false">{{ icon('menu', 20) }}</button>
+        <div class="topbar__titles">
+          <h1 class="page-title">{% block page_title %}概览{% endblock %}</h1>
+          <p class="page-subtitle">{% block page_subtitle %}{% endblock %}</p>
+        </div>
+      </div>
+      <div class="topbar__right">
+        {% block header_actions %}{% endblock %}
+        <form class="topbar__search" action="/search" method="get" role="search">
+          {{ icon('search', 16) }}
+          <input type="search" name="q" placeholder="搜索已索引消息…" aria-label="快速搜索" autocomplete="off">
+        </form>
+        {% if bot_active|default(false) %}
+        <span class="status-pill status-pill--success" title="Bot 已连接并运行中"><span class="status-pill__dot"></span>Bot 在线</span>
+        {% else %}
+        <span class="status-pill status-pill--muted" title="未配置 Bot Token"><span class="status-pill__dot"></span>Bot 未配置</span>
+        {% endif %}
+        <span class="status-pill {% if crawl_status.get('active') %}status-pill--info{% else %}status-pill--muted{% endif %} status-pill--crawl" title="抓取调度">
+          {% if crawl_status.get('active') %}抓取中 {{ fmt_count(crawl_status.get('queued_tasks', 0)) }}{% else %}调度空闲{% endif %}
+        </span>
+        <button type="button" class="icon-btn theme-toggle" data-action="theme-toggle" aria-label="切换明暗主题" title="切换明暗主题">
+          <span class="theme-toggle__sun">{{ icon('sun', 18) }}</span>
+          <span class="theme-toggle__moon">{{ icon('moon', 18) }}</span>
+        </button>
+        <div class="user-menu">
+          <button type="button" class="user-menu__trigger" data-menu-toggle="user-menu" aria-haspopup="true" aria-expanded="false">
+            {{ avatar(admin_username, '', 30) }}
+            {{ icon('chevron-down', 15) }}
+          </button>
+          <div class="menu" data-menu="user-menu" hidden>
+            <div class="menu__header">
+              <strong>{{ admin_username }}</strong>
+              <small>管理员 · v{{ version|default('1.0.0') }}</small>
+            </div>
+            <a class="menu__item" href="/account">{{ icon('user', 16) }}账户设置</a>
+            <a class="menu__item" href="/settings">{{ icon('settings', 16) }}系统设置</a>
+            <div class="menu__sep"></div>
+            <a class="menu__item menu__item--danger" href="/logout" data-action="logout-confirm">{{ icon('logout', 16) }}退出登录</a>
+          </div>
+        </div>
+      </div>
+    </header>
+
+    <main class="content" id="main">
+      {% block content %}{% endblock %}
+    </main>
+
+    <footer class="page-footer">
+      <span>{{ app_name|default('TG Search') }} v{{ version|default('1.0.0') }}</span>
+      <span class="page-footer__sep" aria-hidden="true">·</span>
+      <span>数据时区 {{ display_tz|default('Asia/Shanghai') }}</span>
+      <span class="page-footer__sep" aria-hidden="true">·</span>
+      <span>仅索引公开频道内容</span>
+      <span class="page-footer__spacer"></span>
+      <a href="/docs" target="_blank" rel="noopener">API 文档 {{ icon('external-link', 12) }}</a>
+    </footer>
+  </div>
+</div>
+
+<div id="toast-root" class="toast-root" aria-live="polite" aria-atomic="false"></div>
+<div id="modal-root" class="modal-layer" hidden></div>
+
+{% block modals %}{% endblock %}
+<script src="/static/js/admin.js" defer></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

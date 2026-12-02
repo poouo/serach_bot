@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, status_badge, avatar, empty_state %}
+{% set setting_groups = setting_groups|default([], true) %}
+{% set settings = settings|default({}, true) %}
+{% set bot_status = bot_status|default({}, true) %}
+{% set tokens = tokens|default([], true) %}
+{% set server = server|default({}, true) %}
+{% set crawl_status = crawl_status|default({}, true) %}
+{% set truthy_values = [true, 1, '1', 'true', 'yes', 'on'] %}
+
+{% block title %}系统设置{% endblock %}
+{% block page_title %}系统设置{% endblock %}
+{% block page_subtitle %}抓取参数、Telegram Bot、API 令牌与系统信息{% endblock %}
+
+{% block header_actions %}
+<a class="btn btn--ghost btn--sm" href="/docs" target="_blank" rel="noopener">{{ icon('terminal', 15) }}API 文档</a>
+<a class="btn btn--secondary btn--sm" href="#system-info">{{ icon('server', 15) }}系统信息</a>
+{% endblock %}
+
+{% block content %}
+<div class="stack">
+  <div class="tabs" role="tablist" aria-label="设置分区">
+    <a class="tabs__item is-active" href="#crawl-settings">抓取与索引</a>
+    <a class="tabs__item" href="#bot">Telegram Bot</a>
+    <a class="tabs__item" href="#tokens">API 令牌 <span class="tabs__count">{{ tokens|length }}</span></a>
+    <a class="tabs__item" href="#system-info">系统信息</a>
+  </div>
+
+  <section class="card" id="crawl-settings">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('settings', 16) }}抓取与索引</p>
+        <p class="card__desc">运行时参数保存在数据库中，保存后立即生效，无需重启服务。</p>
+      </div>
+      <div class="card__actions">
+        <span class="status-pill {% if crawl_status.get('crawl_enabled', true) %}status-pill--success{% else %}status-pill--muted{% endif %}"><span class="status-pill__dot"></span>调度{% if crawl_status.get('crawl_enabled', true) %}已启用{% else %}已关闭{% endif %}</span>
+      </div>
+    </div>
+    <form id="settings-form" class="card__body" autocomplete="off">
+      {% if setting_groups %}
+      <div class="stack">
+        {% for group in setting_groups %}
+        <div class="settings-group">
+          <div class="section-head" style="margin-bottom: 6px;">
+            <div>
+              <h3 class="strong">{{ group.title }}</h3>
+              {% if group.desc %}<p>{{ group.desc }}</p>{% endif %}
+            </div>
+          </div>
+          {% for item in group['items'] %}
+          {% set is_bool = item.type == 'bool' %}
+          {% set is_int = item.type == 'int' %}
+          <div class="setting-row{% if is_bool %} setting-row--bool{% endif %}">
+            <div class="setting-row__text">
+              <label class="setting-row__label" for="setting-{{ item.key }}">{{ item.label|default(item.key) }}</label>
+              {% if item.help %}<p class="setting-row__help">{{ item.help }}</p>{% endif %}
+            </div>
+            <div class="setting-row__control">
+              {% if is_bool %}
+              <label class="switch">
+                <input type="checkbox" id="setting-{{ item.key }}" data-setting="{{ item.key }}" data-type="bool"{% if item.value in truthy_values %} checked{% endif %}>
+                <span class="switch__track"></span>
+                <span class="switch__label">开启</span>
+              </label>
+              {% elif is_int %}
+              <input class="input input--sm" id="setting-{{ item.key }}" type="number" data-setting="{{ item.key }}" data-type="int" value="{{ item.value|default(0) }}"{% if item.min is defined and item.min not in ['', none] %} min="{{ item.min }}"{% endif %}{% if item.max is defined and item.max not in ['', none] %} max="{{ item.max }}"{% endif %} step="1">
+              {% else %}
+              <textarea class="textarea" id="setting-{{ item.key }}" data-setting="{{ item.key }}" data-type="text" rows="3">{{ item.value|default('') }}</textarea>
+              {% endif %}
+            </div>
+          </div>
+          {% endfor %}
+        </div>
+        {% endfor %}
+      </div>
+      <div class="form-actions mt-3">
+        <button type="submit" class="btn btn--primary btn--sm">{{ icon('check', 15) }}保存设置</button>
+        <button type="button" class="btn btn--secondary btn--sm" data-action="settings-reset">{{ icon('history', 15) }}恢复默认值</button>
+        <span class="text-xs text-muted">保存后将立即影响抓取调度与搜索行为。</span>
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <span class="empty-state__icon">{{ icon('settings', 24) }}</span>
+        <p class="empty-state__title">没有可配置的运行时参数</p>
+        <p class="empty-state__desc">后端尚未注册可编辑的运行时设置项。</p>
+      </div>
+      {% endif %}
+    </form>
+  </section>
+
+  <section class="card" id="bot">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('send', 16) }}Telegram Bot</p>
+        <p class="card__desc">用户通过 Bot 搜索公开频道消息；Bot 配置来自环境变量，修改后需重启服务。</p>
+      </div>
+      <div class="card__actions">
+        {% if bot_status.get('running') %}
+        {{ badge('运行中', 'success', true) }}
+        {% elif bot_status.get('configured') %}
+        {{ badge('已配置未运行', 'warn', true) }}
+        {% else %}
+        {{ badge('未配置', 'muted', true) }}
+        {% endif %}
+      </div>
+    </div>
+    <div class="card__body">
+      <div class="grid grid--2">
+        <div>
+          <dl class="info-grid">
+            <div class="info-item"><dt>Bot 状态</dt><dd>{% if bot_status.get('configured') %}<span class="badge badge--success"><span class="badge__dot"></span>已配置</span>{% else %}<span class="badge badge--muted"><span class="badge__dot"></span>未配置</span>{% endif %}</dd></div>
+            <div class="info-item"><dt>启用开关</dt><dd>{% if bot_status.get('enabled') %}<span class="badge badge--success">已启用</span>{% else %}<span class="badge badge--muted">已停用</span>{% endif %}</dd></div>
+            <div class="info-item"><dt>运行状态</dt><dd>{% if bot_status.get('running') %}<span class="badge badge--info">运行中</span>{% else %}<span class="badge badge--muted">未运行</span>{% endif %}</dd></div>
+            <div class="info-item"><dt>Bot 用户名</dt><dd>{% if bot_status.get('username') %}@{{ bot_status.get('username') }}{% else %}—{% endif %}</dd></div>
+            <div class="info-item"><dt>Webhook 地址</dt><dd class="text-mono">{% if bot_status.get('webhook_url') %}{{ bot_status.get('webhook_url') }}{% else %}未配置（使用长轮询）{% endif %}</dd></div>
+          </dl>
+          {% if bot_status.get('note') %}
+          <div class="form-note mt-2">{{ icon('info', 15) }}<span>{{ bot_status.get('note') }}</span></div>
+          {% endif %}
+        </div>
+        <div>
+          <p class="strong text-sm mb-2">接入步骤</p>
+          <ol class="step-list">
+            <li>在 Telegram 中通过 <code class="inline">@BotFather</code> 创建 Bot，获取 Bot Token。</li>
+            <li>将 Token 写入项目 <code class="inline">.env</code> 的 <code class="inline">TG_BOT_TOKEN=...</code>，并设置 <code class="inline">TG_BOT_ENABLED=1</code>。</li>
+            <li>如需 Webhook 模式，配置 <code class="inline">BASE_URL</code> 与 <code class="inline">TG_BOT_WEBHOOK_URL</code> 后重启服务。</li>
+            <li>重启后 Bot 会自动注册命令，用户即可在 Telegram 中搜索。</li>
+          </ol>
+          <div class="form-note form-note--warn mt-2">{{ icon('alert', 15) }}<span>Bot Token 只能通过环境变量配置，后台界面不存储明文 Token。</span></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="card" id="tokens">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('key', 16) }}API 令牌</p>
+        <p class="card__desc">用于调用 <code class="inline">/api/*</code> 开放接口，创建后仅显示一次。</p>
+      </div>
+      <div class="card__actions"><a class="btn btn--ghost btn--xs" href="/docs" target="_blank" rel="noopener">{{ icon('external-link', 13) }}接口文档</a></div>
+    </div>
+    <div class="card__body">
+      <form class="js-api-form row row--nowrap" data-endpoint="/api/admin/tokens" data-method="POST" data-token-result="true" data-reload="true" style="align-items: flex-end; max-width: 520px;">
+        <div class="field" style="flex: 1 1 auto;">
+          <label class="field__label" for="token-name">令牌名称</label>
+          <input class="input" id="token-name" name="name" type="text" required maxlength="60" placeholder="例如：内部搜索服务">
+        </div>
+        <button type="submit" class="btn btn--primary btn--sm">{{ icon('plus', 15) }}创建令牌</button>
+      </form>
+      <p class="field__hint mt-1">令牌用于第三方系统调用搜索接口，请勿写入前端代码或公开仓库。</p>
+    </div>
+    {% if tokens %}
+    <div class="table-wrap">
+      <table class="table table--compact">
+        <thead><tr><th>名称</th><th>前缀</th><th>创建时间</th><th>最近使用</th><th class="cell-num">调用次数</th><th>状态</th><th class="cell-actions">操作</th></tr></thead>
+        <tbody>
+          {% for token in tokens %}
+          <tr>
+            <td class="strong">{{ token.name }}</td>
+            <td class="mono-cell">{{ token.prefix }}</td>
+            <td class="cell-nowrap">{{ fmt_dt(token.created_at) }}</td>
+            <td class="cell-nowrap">{% if token.last_used_at %}{{ fmt_dt(token.last_used_at) }}{% else %}从未{% endif %}</td>
+            <td class="cell-num">{{ fmt_count(token.request_count|default(0)) }}</td>
+            <td>{% if token.enabled %}{{ badge('启用', 'success', true) }}{% else %}{{ badge('已停用', 'muted', true) }}{% endif %}</td>
+            <td class="cell-actions">
+              <button type="button" class="icon-btn icon-btn--sm icon-btn--danger" data-action="token-delete" data-id="{{ token.id }}" data-name="{{ token.name }}" title="删除令牌" aria-label="删除令牌">{{ icon('trash', 15) }}</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="card__body">
+      {{ empty_state('key', '还没有 API 令牌', '创建一个令牌，用于在第三方系统中调用搜索 API。') }}
+    </div>
+    {% endif %}
+  </section>
+
+  <section class="card" id="system-info">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('server', 16) }}系统信息</p>
+        <p class="card__desc">运行时环境与部署信息</p>
+      </div>
+      <div class="card__actions"><a class="btn btn--ghost btn--xs" href="/docs" target="_blank" rel="noopener">{{ icon('terminal', 13) }}/docs</a></div>
+    </div>
+    <div class="card__body">
+      <dl class="info-grid">
+        <div class="info-item"><dt>应用版本</dt><dd>v{{ server.version|default(version|default('1.0.0')) }}</dd></div>
+        <div class="info-item"><dt>Python</dt><dd>{{ server.python|default('—') }}</dd></div>
+        <div class="info-item"><dt>SQLite</dt><dd>{{ server.sqlite|default('—') }}</dd></div>
+        <div class="info-item"><dt>数据库大小</dt><dd>{{ fmt_bytes(server.db_size|default(0)) }}</dd></div>
+        <div class="info-item"><dt>时区</dt><dd>{{ server.display_tz|default(display_tz|default('Asia/Shanghai')) }}</dd></div>
+        <div class="info-item"><dt>访问地址</dt><dd>{% if server.base_url %}<span class="text-mono">{{ server.base_url }}</span>{% else %}未配置 BASE_URL{% endif %}</dd></div>
+        <div class="info-item"><dt>启动时间</dt><dd>{% if server.started_at %}{{ fmt_dt(server.started_at, true) }}{% else %}—{% endif %}</dd></div>
+        <div class="info-item"><dt>运行时长</dt><dd>{% if server.uptime is number and server.uptime is not none %}{% set total_seconds = server.uptime|int %}{% if total_seconds >= 86400 %}{{ total_seconds // 86400 }} 天 {{ (total_seconds % 86400) // 3600 }} 小时{% elif total_seconds >= 3600 %}{{ total_seconds // 3600 }} 小时 {{ (total_seconds % 3600) // 60 }} 分钟{% else %}{{ total_seconds // 60 }} 分钟{% endif %}{% else %}{{ server.uptime|default('—') }}{% endif %}</dd></div>
+        <div class="info-item" style="grid-column: 1 / -1;"><dt>数据目录</dt><dd><code>{{ server.data_dir|default('—') }}</code></dd></div>
+      </dl>
+      <div class="form-note mt-2">{{ icon('info', 15) }}<span>数据目录包含 SQLite 数据库、备份快照与日志文件，请纳入定期备份。</span></div>
+    </div>
+  </section>
+</div>
+{% endblock %}

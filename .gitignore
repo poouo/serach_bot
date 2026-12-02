@@ -1,0 +1,22 @@
+# python
+__pycache__/
+*.py[cod]
+.venv/
+.pytest_cache/
+.ruff_cache/
+*.egg-info/
+
+# app data
+data/
+data-*/
+.venv*/
+*.db
+*.db-wal
+*.db-shm
+.env
+scripts/messages_dump.json
+scripts/msg*.html
+
+# os
+.DS_Store
+Thumbs.db

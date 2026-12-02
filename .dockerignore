@@ -1,0 +1,16 @@
+.git
+.github
+.venv
+.venv*
+data-*
+__pycache__
+*.pyc
+.pytest_cache
+data
+tests/fixtures
+docs
+scripts/analyze_*.py
+scripts/fetch_fixture.py
+.env
+*.md
+!README.md

@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, status_badge, avatar, empty_state, pagination %}
+{% set items = items|default([], true) %}
+{% set status_filter = status_filter|default('new', true) %}
+{% set counts = counts|default({}, true) %}
+{% set total = total|default(0) %}
+{% set page = page|default(1, true) %}
+{% set pages = pages|default(1, true) %}
+{% set q = q|default('') %}
+{% set page_params = {'status': status_filter, 'q': q} %}
+{% set tab_list = [('new', '新发现'), ('added', '已添加'), ('ignored', '已忽略'), ('all', '全部')] %}
+
+{% block title %}频道发现{% endblock %}
+{% block page_title %}频道发现{% endblock %}
+{% block page_subtitle %}从已索引消息中挖掘到的公开频道，审核后可加入抓取{% endblock %}
+
+{% block header_actions %}
+<button type="button" class="btn btn--secondary btn--sm" data-action="refresh-page">{{ icon('refresh', 15) }}刷新</button>
+<a class="btn btn--ghost btn--sm" href="/channels">{{ icon('send', 15) }}频道管理</a>
+{% endblock %}
+
+{% block content %}
+<div class="stack">
+  <div class="row row--between">
+    <div class="tabs" role="tablist" aria-label="发现状态">
+      {% for value, label in tab_list %}
+      <a class="tabs__item{% if status_filter == value %} is-active{% endif %}" role="tab" aria-selected="{{ 'true' if status_filter == value else 'false' }}" href="/discovery?status={{ value }}{% if q %}&q={{ q|urlencode }}{% endif %}">{{ label }}<span class="tabs__count">{{ fmt_count(counts.get(value, 0)) }}</span></a>
+      {% endfor %}
+    </div>
+    <form class="filter-bar" method="get" action="/discovery" role="search" style="padding: 6px 10px;">
+      <input type="hidden" name="status" value="{{ status_filter }}">
+      <div class="field field--grow" style="flex-basis: 180px;">
+        <input class="input input--sm" type="search" name="q" value="{{ q }}" placeholder="搜索用户名…" aria-label="搜索发现的频道">
+      </div>
+      <button type="submit" class="btn btn--secondary btn--sm">{{ icon('search', 14) }}搜索</button>
+      {% if q %}<a class="btn btn--ghost btn--sm" href="/discovery?status={{ status_filter }}">清除</a>{% endif %}
+    </form>
+  </div>
+
+  <div class="row row--between">
+    <label class="switch">
+      <input type="checkbox" data-check-all="discovery_usernames">
+      <span class="switch__track"></span>
+      <span class="switch__label">全选当前页 · 已选 <strong data-bulk-count>0</strong> 个</span>
+    </label>
+    <span class="text-xs text-muted">共 {{ fmt_count(total) }} 个发现 · 第 {{ page }} / {{ pages }} 页</span>
+  </div>
+
+  <div class="bulk-bar" data-bulk-bar hidden>
+    <span>对选中的频道执行：</span>
+    <button type="button" class="btn btn--soft btn--xs" data-action="discovery-bulk-approve">{{ icon('plus', 13) }}批量添加</button>
+    <button type="button" class="btn btn--ghost btn--xs" data-action="discovery-bulk-ignore">{{ icon('x', 13) }}批量忽略</button>
+    <span class="spacer"></span>
+    <span class="text-xs text-muted">添加后会自动创建频道并进入抓取队列</span>
+  </div>
+
+  {% if items %}
+  <div class="discovery-grid">
+    {% for item in items %}
+    <article class="discovery-card" data-discovery="{{ item.username }}">
+      <div class="discovery-card__head">
+        {{ avatar(item.title or item.username, '', 40) }}
+        <div class="truncate" style="flex: 1 1 auto;">
+          <p class="discovery-card__title">{{ item.title or ('@' ~ item.username) }}</p>
+          <p class="discovery-card__meta">@{{ item.username }}</p>
+        </div>
+        <input type="checkbox" name="discovery_usernames" value="{{ item.username }}" aria-label="选择 @{{ item.username }}">
+      </div>
+      <dl class="discovery-card__stats">
+        <div><dt>订阅数</dt><dd>{{ fmt_count(item.subscribers) if item.subscribers else '未知' }}</dd></div>
+        <div><dt>来源频道</dt><dd>{% if item.source_username %}<a href="/channels?q={{ item.source_username|urlencode }}">@{{ item.source_username }}</a>{% else %}—{% endif %}</dd></div>
+        <div><dt>被提及</dt><dd>{{ fmt_count(item.seen_count|default(1)) }} 次</dd></div>
+        <div><dt>最后发现</dt><dd>{{ ago(item.last_seen_at) }}</dd></div>
+      </dl>
+      <div class="discovery-card__actions">
+        <a class="btn btn--secondary btn--xs" href="https://t.me/{{ item.username }}" target="_blank" rel="noopener">{{ icon('external-link', 13) }}预览</a>
+        {% if item.status == 'added' %}
+        {{ badge('已添加', 'success', true) }}
+        {% elif item.status == 'ignored' %}
+        {{ badge('已忽略', 'muted', true) }}
+        {% else %}
+        <button type="button" class="btn btn--soft btn--xs" data-action="discovery-approve" data-username="{{ item.username }}">{{ icon('plus', 13) }}添加</button>
+        <button type="button" class="btn btn--ghost btn--xs" data-action="discovery-ignore" data-username="{{ item.username }}">{{ icon('x', 13) }}忽略</button>
+        {% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {{ pagination(page, pages, '/discovery', page_params, total) }}
+  {% else %}
+  <section class="card">
+    {% if q %}
+    {{ empty_state('compass', '没有匹配的发现', '换个关键词试试，或切换到「全部」状态查看历史发现。', '/discovery?status=all', '查看全部发现') }}
+    {% elif status_filter == 'new' %}
+    {{ empty_state('compass', '暂无待审核的新频道', '系统在抓取消息时会自动识别其中引用的公开频道。可以先添加更多频道来扩大发现来源。', '/channels', '前往频道管理') }}
+    {% else %}
+    {{ empty_state('compass', '这里还没有记录', '切换到「新发现」查看待审核频道。', '/discovery?status=new', '查看新发现') }}
+    {% endif %}
+  </section>
+  {% endif %}
+</div>
+{% endblock %}

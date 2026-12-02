@@ -1,0 +1,229 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, status_badge, avatar, empty_state, pagination, tag_chips %}
+{% set channels = channels|default([], true) %}
+{% set total = total|default(0) %}
+{% set page = page|default(1, true) %}
+{% set pages = pages|default(1, true) %}
+{% set q = q|default('') %}
+{% set status_filter = status_filter|default('all', true) %}
+{% set enabled_filter = enabled_filter|default('all', true) %}
+{% set sort = sort|default('priority', true) %}
+{% set stats = stats|default({}, true) %}
+{% set tag_options = tag_options|default([], true) %}
+{% set tag_filter = tag_filter|default('') %}
+{% set crawl_status = crawl_status|default({}, true) %}
+{% set page_params = {'q': q, 'status': (status_filter if status_filter != 'all' else ''), 'enabled': (enabled_filter if enabled_filter != 'all' else ''), 'sort': sort, 'tag': tag_filter} %}
+
+{% block title %}频道管理{% endblock %}
+{% block page_title %}频道管理{% endblock %}
+{% block page_subtitle %}共 {{ fmt_count(total) }} 个频道 · 调度器{% if crawl_status.get('crawl_enabled', true) %}已启用{% else %}已关闭{% endif %}{% endblock %}
+
+{% block header_actions %}
+<button type="button" class="btn btn--secondary btn--sm" data-action="refresh-page">{{ icon('refresh', 15) }}刷新</button>
+<button type="button" class="btn btn--primary btn--sm" data-modal-open="add-channel">{{ icon('plus', 15) }}添加频道</button>
+{% endblock %}
+
+{% block content %}
+<div class="stack">
+  <section class="hero-strip" aria-label="频道统计">
+    <span class="hero-strip__pulse">{{ icon('send', 18) }}</span>
+    <div class="hero-strip__text">
+      <p class="hero-strip__title">频道抓取总览</p>
+      <p class="hero-strip__desc">按优先级调度公开频道，失败频道会按退避策略重试</p>
+    </div>
+    <div class="hero-strip__stats">
+      <span class="hero-strip__stat"><b>{{ fmt_count(stats.total|default(total)) }}</b><small>全部</small></span>
+      <span class="hero-strip__stat"><b>{{ fmt_count(stats.enabled|default(0)) }}</b><small>启用</small></span>
+      <span class="hero-strip__stat"><b>{{ fmt_count(stats.ok|default(0)) }}</b><small>正常</small></span>
+      <span class="hero-strip__stat"><b>{{ fmt_count(stats.error|default(0)) }}</b><small>异常</small></span>
+      <span class="hero-strip__stat"><b>{{ fmt_count(stats.pending|default(0)) }}</b><small>待抓取</small></span>
+      <span class="hero-strip__stat"><b>{{ fmt_count(stats.paused|default(0)) }}</b><small>已暂停</small></span>
+      <span class="hero-strip__stat"><b>{{ fmt_count(stats.private|default(0)) }}</b><small>私有</small></span>
+      <span class="hero-strip__stat"><b>{{ fmt_count(stats.notfound|default(0)) }}</b><small>不存在</small></span>
+    </div>
+  </section>
+
+  <form class="filter-bar" method="get" action="/channels" role="search" aria-label="频道筛选">
+    <div class="field field--grow">
+      <label class="field__label" for="channel-q">搜索频道</label>
+      <input class="input input--sm" id="channel-q" type="search" name="q" value="{{ q }}" placeholder="用户名、标题或标签">
+    </div>
+    <div class="field">
+      <label class="field__label" for="channel-status">抓取状态</label>
+      <select class="select select--sm" id="channel-status" name="status" data-auto-submit>
+        <option value="all"{% if status_filter == 'all' %} selected{% endif %}>全部状态</option>
+        <option value="pending"{% if status_filter == 'pending' %} selected{% endif %}>待抓取</option>
+        <option value="ok"{% if status_filter == 'ok' %} selected{% endif %}>正常</option>
+        <option value="error"{% if status_filter == 'error' %} selected{% endif %}>异常</option>
+        <option value="private"{% if status_filter == 'private' %} selected{% endif %}>私有频道</option>
+        <option value="notfound"{% if status_filter == 'notfound' %} selected{% endif %}>不存在</option>
+        <option value="paused"{% if status_filter == 'paused' %} selected{% endif %}>已暂停</option>
+      </select>
+    </div>
+    <div class="field">
+      <label class="field__label" for="channel-enabled">启用状态</label>
+      <select class="select select--sm" id="channel-enabled" name="enabled" data-auto-submit>
+        <option value="all"{% if enabled_filter in ['all', ''] %} selected{% endif %}>全部</option>
+        <option value="enabled"{% if enabled_filter in ['enabled', '1', 'true', true] %} selected{% endif %}>已启用</option>
+        <option value="disabled"{% if enabled_filter in ['disabled', '0', 'false', false] %} selected{% endif %}>已停用</option>
+      </select>
+    </div>
+    <div class="field">
+      <label class="field__label" for="channel-sort">排序</label>
+      <select class="select select--sm" id="channel-sort" name="sort" data-auto-submit>
+        <option value="priority"{% if sort == 'priority' %} selected{% endif %}>优先级</option>
+        <option value="messages"{% if sort == 'messages' %} selected{% endif %}>消息数</option>
+        <option value="recent"{% if sort == 'recent' %} selected{% endif %}>最近抓取</option>
+        <option value="username"{% if sort == 'username' %} selected{% endif %}>用户名</option>
+        <option value="added"{% if sort == 'added' %} selected{% endif %}>添加时间</option>
+      </select>
+    </div>
+    {% if tag_options %}
+    <div class="field">
+      <label class="field__label" for="channel-tag">标签</label>
+      <select class="select select--sm" id="channel-tag" name="tag" data-auto-submit>
+        <option value="">全部标签</option>
+        {% for tag in tag_options %}
+        <option value="{{ tag }}"{% if tag_filter == tag %} selected{% endif %}>{{ tag }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    {% endif %}
+    <div class="filter-bar__actions">
+      <button type="submit" class="btn btn--primary btn--sm">筛选</button>
+      <a class="btn btn--ghost btn--sm" href="/channels">重置</a>
+    </div>
+  </form>
+
+  <div class="bulk-bar" data-bulk-bar hidden>
+    <span>已选择 <strong data-bulk-count>0</strong> 个频道</span>
+    <span class="spacer"></span>
+    <button type="button" class="btn btn--secondary btn--xs" data-action="channel-bulk-enable">{{ icon('play', 13) }}批量启用</button>
+    <button type="button" class="btn btn--secondary btn--xs" data-action="channel-bulk-pause">{{ icon('pause', 13) }}批量暂停</button>
+    <button type="button" class="btn btn--danger btn--xs" data-action="channel-bulk-delete">{{ icon('trash', 13) }}批量删除</button>
+    <button type="button" class="btn btn--ghost btn--xs" data-action="refresh-page">清空选择</button>
+  </div>
+
+  <section class="card card--flush">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('send', 16) }}频道列表</p>
+        <p class="card__desc">第 {{ page }} / {{ pages }} 页 · 每页 {{ channels|length if channels else 0 }} 条 · 共 {{ fmt_count(total) }} 个频道</p>
+      </div>
+      <div class="card__actions">
+        <span class="kv-inline"><span class="badge badge--success"><span class="badge__dot"></span>正常 {{ fmt_count(stats.ok|default(0)) }}</span><span class="badge badge--danger"><span class="badge__dot"></span>异常 {{ fmt_count(stats.error|default(0)) }}</span></span>
+      </div>
+    </div>
+    {% if channels %}
+    <div class="table-wrap">
+      <table class="table table--wide" id="channels-table">
+        <thead>
+          <tr>
+            <th class="cell-check"><input type="checkbox" data-check-all="channel_ids" aria-label="全选频道"></th>
+            <th>频道</th>
+            <th>状态</th>
+            <th class="cell-num">消息数</th>
+            <th class="cell-num">订阅数</th>
+            <th>优先级 / 间隔</th>
+            <th>最近抓取</th>
+            <th>下次抓取</th>
+            <th class="cell-actions">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for channel in channels %}
+          <tr>
+            <td class="cell-check"><input type="checkbox" name="channel_ids" value="{{ channel.id }}" aria-label="选择 @{{ channel.username }}"></td>
+            <td class="cell-main">
+              <div class="entity">
+                {{ avatar(channel.title or channel.username, channel.avatar_url|default(''), 36) }}
+                <span class="entity__text">
+                  <a class="entity__title" href="/channels/{{ channel.id }}">{{ channel.title or channel.username }}</a>
+                  <span class="entity__meta">@{{ channel.username }}{% if channel.source %} · {{ channel.source }}{% endif %}</span>
+                  {% if channel.tags %}<div class="chip-list mt-1">{{ tag_chips(channel.tags, '/channels') }}</div>{% endif %}
+                </span>
+              </div>
+            </td>
+            <td>
+              <div class="chip-list">
+                {{ status_badge(channel.status, channel.status_label|default('')) }}
+                {% if channel.busy %}<span class="badge badge--info"><span class="badge__dot"></span>抓取中</span>{% endif %}
+                {% if not channel.enabled %}<span class="badge badge--muted">停用</span>{% endif %}
+              </div>
+              {% if channel.last_error %}<div class="error-text mt-1">{{ channel.last_error }}</div>{% endif %}
+            </td>
+            <td class="cell-num">{{ fmt_count(channel.message_count|default(0)) }}</td>
+            <td class="cell-num">{{ fmt_count(channel.subscribers|default(0)) if channel.subscribers else '—' }}</td>
+            <td class="cell-nowrap">
+              <span class="badge badge--muted">P{{ channel.priority|default(50) }}</span>
+              <span class="text-xs text-muted">{% if channel.interval_seconds %}{% if channel.interval_seconds >= 3600 %}{{ (channel.interval_seconds / 3600)|round(0)|int }} 小时{% else %}{{ (channel.interval_seconds / 60)|round(0)|int }} 分钟{% endif %}{% else %}默认间隔{% endif %}</span>
+            </td>
+            <td class="cell-nowrap">{% if channel.last_crawl_at %}{{ fmt_dt(channel.last_crawl_at) }}{% else %}<span class="text-muted">从未</span>{% endif %}</td>
+            <td class="cell-nowrap">{% if channel.next_crawl_at %}{{ fmt_dt(channel.next_crawl_at) }}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+            <td class="cell-actions">
+              <button type="button" class="btn btn--secondary btn--xs" data-action="channel-crawl" data-id="{{ channel.id }}"{% if channel.busy %} disabled title="抓取进行中"{% endif %}>{{ icon('play', 13) }}抓取</button>
+              <button type="button" class="btn btn--ghost btn--xs" data-action="channel-toggle" data-id="{{ channel.id }}" data-enabled="{{ 1 if channel.enabled else 0 }}">{% if channel.enabled %}{{ icon('pause', 13) }}暂停{% else %}{{ icon('play', 13) }}启用{% endif %}</button>
+              <a class="icon-btn icon-btn--sm" href="/channels/{{ channel.id }}" title="查看详情" aria-label="查看频道详情">{{ icon('edit', 15) }}</a>
+              <button type="button" class="icon-btn icon-btn--sm icon-btn--danger" data-action="channel-delete" data-id="{{ channel.id }}" data-name="{{ channel.username }}" title="删除频道" aria-label="删除频道">{{ icon('trash', 15) }}</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ pagination(page, pages, '/channels', page_params, total) }}
+    {% else %}
+    {{ empty_state('send', '还没有添加频道', '添加 Telegram 公开频道后，系统会按调度自动抓取消息并建立索引。', action_modal='add-channel', action_label='添加第一个频道') }}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}
+
+{% block modals %}
+<div class="modal-layer" data-modal="add-channel" hidden>
+  <div class="modal modal--wide" role="dialog" aria-modal="true" aria-labelledby="add-channel-title">
+    <div class="modal__header">
+      <span class="modal__icon">{{ icon('send', 20) }}</span>
+      <div class="modal__titles">
+        <p class="modal__title" id="add-channel-title">添加公开频道</p>
+        <p class="modal__desc">输入公开频道用户名，系统会立即建立抓取任务。每行一个，支持 @name 或 t.me/name 格式。</p>
+      </div>
+      <button type="button" class="icon-btn modal__close" data-modal-close aria-label="关闭">{{ icon('x', 18) }}</button>
+    </div>
+    <form class="js-api-form" data-endpoint="/api/admin/channels" data-method="POST" data-success="频道添加任务已提交" data-reload="true">
+      <div class="modal__body">
+        <div class="field">
+          <label class="field__label" for="add-channel-usernames">频道用户名 <span class="req">*</span></label>
+          <textarea class="textarea textarea--mono" id="add-channel-usernames" name="usernames" data-split="lines" rows="5" required placeholder="@channel_one&#10;@channel_two&#10;t.me/channel_three"></textarea>
+          <p class="field__hint">重复或已存在的频道会自动跳过；私有频道与不存在频道会在抓取后标记状态。</p>
+        </div>
+        <div class="form-grid mt-2">
+          <div class="field">
+            <label class="field__label" for="add-channel-tags">标签</label>
+            <input class="input" id="add-channel-tags" name="tags" type="text" placeholder="新闻,科技（逗号分隔）">
+            <p class="field__hint">便于筛选与分组展示。</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="add-channel-interval">抓取间隔（秒）</label>
+            <input class="input" id="add-channel-interval" name="interval_seconds" type="number" min="60" max="86400" step="60" value="900">
+          </div>
+          <div class="field">
+            <label class="field__label" for="add-channel-priority">优先级（0-100）</label>
+            <input class="input" id="add-channel-priority" name="priority" type="number" min="0" max="100" step="1" value="50">
+            <p class="field__hint">数值越大越先被调度。</p>
+          </div>
+        </div>
+        <label class="switch mt-2">
+          <input type="checkbox" name="crawl_now" data-type="bool" checked>
+          <span class="switch__track"></span>
+          <span class="switch__label">添加后立即加入抓取队列</span>
+        </label>
+      </div>
+      <div class="modal__footer">
+        <button type="button" class="btn btn--secondary btn--sm" data-modal-close>取消</button>
+        <button type="submit" class="btn btn--primary btn--sm">{{ icon('plus', 15) }}添加频道</button>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

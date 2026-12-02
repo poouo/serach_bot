@@ -1,0 +1,151 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, empty_state %}
+{% set rules = rules|default([], true) %}
+{% set stats = stats|default({}, true) %}
+{% set content_stats = content_stats|default({}, true) %}
+
+{% block title %}过滤规则{% endblock %}
+{% block page_title %}过滤规则{% endblock %}
+{% block page_subtitle %}按关键词或正则表达式自动丢弃 / 隐藏内容{% endblock %}
+
+{% block header_actions %}
+<button type="button" class="btn btn--secondary btn--sm" data-action="refresh-page">{{ icon('refresh', 15) }}刷新</button>
+<button type="button" class="btn btn--primary btn--sm" data-action="rules-apply">{{ icon('zap', 15) }}应用到已有数据</button>
+{% endblock %}
+
+{% block content %}
+<div class="stack">
+  <div class="grid grid--2">
+    <div class="form-note form-note--danger">
+      {{ icon('ban', 16) }}
+      <span><strong>reject（抓取时丢弃）</strong>：命中规则的消息在抓取阶段直接丢弃，不写入数据库、不参与搜索与统计。适合广告、垃圾推广等不应入库的内容。</span>
+    </div>
+    <div class="form-note form-note--warn">
+      {{ icon('eye-off', 16) }}
+      <span><strong>hide（隐藏）</strong>：消息照常入库，但会被标记为隐藏，不参与搜索与统计。适合需要留档但不希望在搜索结果中展示的内容，可随时取消隐藏。</span>
+    </div>
+  </div>
+
+  <section class="stat-grid" aria-label="规则统计">
+    <article class="stat-card tone-teal">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('filter', 17) }}</span>规则总数</div>
+      <p class="stat-card__value">{{ fmt_count(stats.total|default(rules|length)) }}</p>
+      <p class="stat-card__foot">启用 {{ fmt_count(stats.enabled|default(0)) }} 条</p>
+    </article>
+    <article class="stat-card tone-rose">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('ban', 17) }}</span>丢弃规则</div>
+      <p class="stat-card__value">{{ fmt_count(stats.reject|default(0)) }}</p>
+      <p class="stat-card__foot">抓取阶段直接丢弃</p>
+    </article>
+    <article class="stat-card tone-amber">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('eye-off', 17) }}</span>隐藏规则</div>
+      <p class="stat-card__value">{{ fmt_count(stats.hide|default(0)) }}</p>
+      <p class="stat-card__foot">入库但不出现在搜索结果</p>
+    </article>
+    <article class="stat-card tone-slate">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('layers', 17) }}</span>已隐藏消息</div>
+      <p class="stat-card__value">{{ fmt_count(content_stats.hidden|default(0)) }}</p>
+      <p class="stat-card__foot"><a href="/content?hidden=hidden">在内容管理中查看 {{ icon('arrow-right', 12) }}</a></p>
+    </article>
+  </section>
+
+  <section class="card">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('plus', 16) }}新增过滤规则</p>
+        <p class="card__desc">规则按创建顺序检查，命中后按动作执行；正则规则请先在测试环境中验证</p>
+      </div>
+    </div>
+    <div class="card__body">
+      <form class="js-api-form" data-endpoint="/api/admin/content/rules" data-method="POST" data-success="过滤规则已创建" data-reload="true" data-reset="true">
+        <div class="form-grid">
+          <div class="field">
+            <label class="field__label" for="rule-name">规则名称 <span class="req">*</span></label>
+            <input class="input" id="rule-name" name="name" type="text" required maxlength="80" placeholder="例如：拦截加微信广告">
+          </div>
+          <div class="field">
+            <label class="field__label" for="rule-match-type">匹配方式</label>
+            <select class="select" id="rule-match-type" name="match_type">
+              <option value="keyword">关键词匹配（包含任意一个）</option>
+              <option value="regex">正则表达式</option>
+            </select>
+          </div>
+          <div class="field">
+            <label class="field__label" for="rule-action">命中动作</label>
+            <select class="select" id="rule-action" name="action">
+              <option value="reject">reject · 抓取时丢弃</option>
+              <option value="hide">hide · 隐藏不参与搜索</option>
+            </select>
+          </div>
+        </div>
+        <div class="field mt-2">
+          <label class="field__label" for="rule-pattern">规则内容 <span class="req">*</span></label>
+          <textarea class="textarea textarea--mono" id="rule-pattern" name="pattern" rows="3" required placeholder="关键词示例：加微信|代理|返佣&#10;正则示例：(?i)(telegram\s*@|加我\s*微信)"></textarea>
+          <p class="field__hint">关键词规则用 <code class="inline">|</code> 分隔多个词，命中任意一个即触发；正则规则区分大小写，可使用 <code class="inline">(?i)</code> 忽略大小写。</p>
+        </div>
+        <div class="form-actions mt-2">
+          <button type="submit" class="btn btn--primary btn--sm">{{ icon('plus', 15) }}创建规则</button>
+          <span class="text-xs text-muted">保存后对之后抓取的消息生效；点击右上角「应用到已有数据」可处理历史消息。</span>
+        </div>
+      </form>
+    </div>
+  </section>
+
+  <section class="card card--flush">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('list', 16) }}规则列表</p>
+        <p class="card__desc">共 {{ fmt_count(rules|length) }} 条规则 · 命中次数为历史累计</p>
+      </div>
+      <div class="card__actions">
+        <button type="button" class="btn btn--secondary btn--xs" data-action="rules-apply">{{ icon('zap', 13) }}应用到已有数据</button>
+      </div>
+    </div>
+    {% if rules %}
+    <div class="table-wrap">
+      <table class="table table--wide">
+        <thead>
+          <tr>
+            <th>规则名称</th>
+            <th>匹配方式</th>
+            <th>规则内容</th>
+            <th>动作</th>
+            <th class="cell-num">命中次数</th>
+            <th>创建时间</th>
+            <th>启用</th>
+            <th class="cell-actions">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for rule in rules %}
+          <tr>
+            <td class="strong">{{ rule.name }}</td>
+            <td>{% if rule.match_type == 'regex' %}{{ badge('正则', 'primary') }}{% else %}{{ badge('关键词', 'info') }}{% endif %}</td>
+            <td><code class="inline rule-pattern">{{ rule.pattern }}</code></td>
+            <td>{% if rule.action == 'reject' %}{{ badge('抓取丢弃', 'danger') }}{% else %}{{ badge('隐藏', 'warn') }}{% endif %}</td>
+            <td class="cell-num">{{ fmt_count(rule.hit_count|default(0)) }}</td>
+            <td class="cell-nowrap">{{ fmt_dt(rule.created_at) }}</td>
+            <td>
+              <label class="switch">
+                <input type="checkbox" data-action="rule-toggle" data-id="{{ rule.id }}" data-enabled="{{ 1 if rule.enabled else 0 }}"{% if rule.enabled %} checked{% endif %} aria-label="启用规则 {{ rule.name }}">
+                <span class="switch__track"></span>
+              </label>
+            </td>
+            <td class="cell-actions">
+              <button type="button" class="icon-btn icon-btn--sm icon-btn--danger" data-action="rule-delete" data-id="{{ rule.id }}" data-name="{{ rule.name }}" title="删除规则" aria-label="删除规则">{{ icon('trash', 15) }}</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    {{ empty_state('filter', '还没有过滤规则', '创建规则后，命中规则的消息会在抓取阶段被丢弃或被标记为隐藏。', '/filters', '刷新页面') }}
+    {% endif %}
+    <div class="card__footer">
+      <span>「应用到已有数据」会扫描全部历史消息，按已启用规则同步隐藏 / 删除，并返回处理统计。</span>
+      <a class="text-xs" href="/content">内容管理 {{ icon('arrow-right', 12) }}</a>
+    </div>
+  </section>
+</div>
+{% endblock %}

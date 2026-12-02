@@ -1,0 +1,86 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="csrf-token" content="{{ csrf_token|default('') }}">
+<meta name="color-scheme" content="light dark">
+<meta name="description" content="TG Search 管理后台登录">
+<title>登录 · {{ app_name|default('TG Search') }}</title>
+<script>
+(function () {
+  var theme = 'light';
+  try {
+    var saved = window.localStorage.getItem('tgsearch-theme');
+    if (saved === 'dark' || saved === 'light') theme = saved;
+  } catch (err) { /* storage may be disabled */ }
+  document.documentElement.setAttribute('data-theme', theme);
+})();
+</script>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%232f9e88' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m22 2-7 20-4-9-9-4Z'/%3E%3Cpath d='M22 2 11 13'/%3E%3C/svg%3E">
+<link rel="stylesheet" href="/static/css/admin.css">
+</head>
+<body>
+{% from "macros.html" import icon, csrf_field %}
+<div class="auth-shell">
+  <button type="button" class="icon-btn theme-toggle auth-theme" data-action="theme-toggle" aria-label="切换明暗主题" title="切换明暗主题">
+    <span class="theme-toggle__sun">{{ icon('sun', 18) }}</span>
+    <span class="theme-toggle__moon">{{ icon('moon', 18) }}</span>
+  </button>
+
+  <section class="auth-hero">
+    <a class="auth-brand" href="/">
+      <span class="auth-brand__mark">{{ icon('paper-plane', 22) }}</span>
+      <span class="auth-brand__text">
+        <strong>{{ app_name|default('TG Search') }}</strong>
+        <small>Telegram 公开频道搜索引擎</small>
+      </span>
+    </a>
+    <span class="auth-hero__badge">{{ icon('shield', 13) }}无需 Telegram 用户账号 · 仅索引公开频道</span>
+    <h1>用关键词，搜索<br><em>公开频道</em>里的每一条消息</h1>
+    <p class="auth-hero__intro">TG Search 自动抓取 Telegram 公开频道的预览内容，建立本地全文索引，为网站与 Bot 提供稳定、可控制的搜索能力。</p>
+    <div class="auth-features">
+      <span class="auth-feature">{{ icon('search', 15) }}中文与英文全文检索</span>
+      <span class="auth-feature">{{ icon('refresh', 15) }}增量抓取与历史回填</span>
+      <span class="auth-feature">{{ icon('compass', 15) }}频道发现与人工审核</span>
+      <span class="auth-feature">{{ icon('terminal', 15) }}带令牌鉴权的开放 API</span>
+    </div>
+    <p class="text-xs text-muted mt-2">数据仅来自公开频道预览页，不涉及私聊内容与用户隐私。</p>
+  </section>
+
+  <section class="auth-panel">
+    <div class="auth-card">
+      <div class="auth-card__head">
+        <h2>管理员登录</h2>
+        <p>输入管理员账号以进入 TG Search 控制台</p>
+      </div>
+      {% if error %}
+      <div class="alert mb-2">{{ icon('alert', 16) }}<span>{{ error }}</span></div>
+      {% endif %}
+      <form class="auth-form" method="post" action="/login" data-busy-on-submit autocomplete="on">
+        {{ csrf_field(csrf_token) }}
+        {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+        <div class="field">
+          <label class="field__label" for="login-username">用户名</label>
+          <input class="input" id="login-username" name="username" type="text" required autofocus autocomplete="username" autocapitalize="off" spellcheck="false" placeholder="admin">
+        </div>
+        <div class="field">
+          <label class="field__label" for="login-password">密码</label>
+          <div class="password-field">
+            <input class="input" id="login-password" name="password" type="password" required autocomplete="current-password" placeholder="••••••••">
+            <button type="button" class="icon-btn" data-action="toggle-password" data-target="login-password" aria-label="显示密码" aria-pressed="false">
+              <span class="pw-eye">{{ icon('eye', 17) }}</span>
+              <span class="pw-eye-off">{{ icon('eye-off', 17) }}</span>
+            </button>
+          </div>
+        </div>
+        <button type="submit" class="btn btn--primary btn--lg btn--block">{{ icon('lock', 16) }}登录控制台</button>
+      </form>
+      <p class="auth-card__hint">首次启动的随机密码见容器日志或 <code>data/initial_admin_password.txt</code>。登录后请在「账户安全」中修改密码。</p>
+    </div>
+    <p class="auth-footer">{{ app_name|default('TG Search') }} v{{ version|default('1.0.0') }}<span class="sep">·</span>仅索引公开频道内容</p>
+  </section>
+</div>
+<script src="/static/js/admin.js" defer></script>
+</body>
+</html>

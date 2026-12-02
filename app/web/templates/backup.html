@@ -1,0 +1,175 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, empty_state %}
+{% set db_info = db_info|default({}, true) %}
+{% set backups = backups|default([], true) %}
+{% set db_counts = db_info.counts|default({}, true) %}
+
+{% block title %}备份与导出{% endblock %}
+{% block page_title %}备份与导出{% endblock %}
+{% block page_subtitle %}数据库快照、数据导出与维护操作{% endblock %}
+
+{% block header_actions %}
+<button type="button" class="btn btn--primary btn--sm" data-action="backup-create">{{ icon('archive', 15) }}创建快照</button>
+<a class="btn btn--secondary btn--sm" href="/api/admin/backup/download">{{ icon('download', 15) }}下载数据库</a>
+{% endblock %}
+
+{% block content %}
+<div class="stack">
+  <section class="stat-grid" aria-label="数据库概览">
+    <article class="stat-card tone-teal">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('database', 17) }}</span>数据库大小</div>
+      <p class="stat-card__value">{{ fmt_bytes(db_info.size|default(0)) }}</p>
+      <p class="stat-card__foot">SQLite · WAL 模式</p>
+    </article>
+    <article class="stat-card tone-green">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('send', 17) }}</span>频道</div>
+      <p class="stat-card__value">{{ fmt_count(db_counts.channels|default(0)) }}</p>
+      <p class="stat-card__foot">已录入的公开频道</p>
+    </article>
+    <article class="stat-card tone-violet">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('message', 17) }}</span>消息</div>
+      <p class="stat-card__value">{{ fmt_count(db_counts.messages|default(0)) }}</p>
+      <p class="stat-card__foot">已索引的消息数量</p>
+    </article>
+    <article class="stat-card tone-amber">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('users', 17) }}</span>用户 / 发现</div>
+      <p class="stat-card__value">{{ fmt_count(db_counts.users|default(0)) }}</p>
+      <p class="stat-card__foot">频道发现 {{ fmt_count(db_counts.discoveries|default(0)) }} 条</p>
+    </article>
+    <article class="stat-card tone-slate">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('shield', 17) }}</span>完整性检查</div>
+      <p class="stat-card__value" style="font-size: 20px;">
+        {% if db_info.integrity in ['ok', 'OK', 'ok（通过）'] %}{{ badge('正常', 'success', true) }}{% elif db_info.integrity %}{{ badge(db_info.integrity, 'warn', true) }}{% else %}{{ badge('未知', 'muted', true) }}{% endif %}
+      </p>
+      <p class="stat-card__foot">PRAGMA quick_check</p>
+    </article>
+  </section>
+
+  <div class="grid grid--2">
+    <section class="card">
+      <div class="card__header card__header--bordered">
+        <div class="card__titles">
+          <p class="card__title">{{ icon('archive', 16) }}数据库快照</p>
+          <p class="card__desc">最近 {{ backups|length }} 个备份文件，保存在数据目录的 backups/ 下</p>
+        </div>
+        <div class="card__actions"><button type="button" class="btn btn--primary btn--xs" data-action="backup-create">{{ icon('plus', 13) }}创建快照</button></div>
+      </div>
+      {% if backups %}
+      <div class="table-wrap">
+        <table class="table table--compact">
+          <thead><tr><th>文件名</th><th class="cell-num">大小</th><th>创建时间</th></tr></thead>
+          <tbody>
+            {% for backup in backups %}
+            <tr>
+              <td class="mono-cell">{{ backup.name }}</td>
+              <td class="cell-num">{{ fmt_bytes(backup.size|default(0)) }}</td>
+              <td class="cell-nowrap">{{ fmt_dt(backup.created_at) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <span class="empty-state__icon">{{ icon('archive', 24) }}</span>
+        <p class="empty-state__title">还没有备份快照</p>
+        <p class="empty-state__desc">创建快照会使用 SQLite 在线备份接口安全复制当前数据库，建议在维护操作前执行。</p>
+        <button type="button" class="btn btn--primary btn--sm" data-action="backup-create">{{ icon('archive', 15) }}创建快照</button>
+      </div>
+      {% endif %}
+      <div class="card__footer">
+        <span class="text-mono truncate">路径：{{ db_info.path|default('—') }}</span>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card__header card__header--bordered">
+        <div class="card__titles">
+          <p class="card__title">{{ icon('download', 16) }}数据导出</p>
+          <p class="card__desc">导出 JSON / JSONL 数据，便于迁移或离线分析</p>
+        </div>
+      </div>
+      <div class="card__body">
+        <div class="stack stack--sm">
+          <a class="quick-action" href="/api/admin/backup/download"><span class="quick-action__icon">{{ icon('database', 16) }}</span><span>下载当前数据库<small>完整 SQLite 数据库文件</small></span>{{ icon('download', 15) }}</a>
+          <a class="quick-action" href="/api/admin/export/channels"><span class="quick-action__icon">{{ icon('send', 16) }}</span><span>导出频道列表<small>JSON：用户名、标签、优先级、间隔</small></span>{{ icon('download', 15) }}</a>
+          <a class="quick-action" href="/api/admin/export/messages?limit=10000"><span class="quick-action__icon">{{ icon('message', 16) }}</span><span>导出消息 JSONL<small>最多 10000 条，每行一条 JSON</small></span>{{ icon('download', 15) }}</a>
+          <a class="quick-action" href="/docs" target="_blank" rel="noopener"><span class="quick-action__icon">{{ icon('terminal', 16) }}</span><span>开放 API 文档<small>搜索、频道与统计接口</small></span>{{ icon('external-link', 15) }}</a>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <div class="grid grid--2">
+    <section class="card">
+      <div class="card__header card__header--bordered">
+        <div class="card__titles">
+          <p class="card__title">{{ icon('upload', 16) }}批量导入频道</p>
+          <p class="card__desc">与「添加频道」使用相同规则，每行一个用户名</p>
+        </div>
+      </div>
+      <div class="card__body">
+        <form class="js-api-form" data-endpoint="/api/admin/channels/import" data-method="POST" data-formdata="true" data-success="频道导入任务已提交" data-reload="true">
+          <div class="field">
+            <label class="field__label" for="import-usernames">频道用户名列表</label>
+            <textarea class="textarea textarea--mono" id="import-usernames" name="text" rows="5" required placeholder="@channel_one&#10;@channel_two"></textarea>
+            <p class="field__hint">支持 @name、t.me/name 与纯用户名，每行一个，重复项会自动跳过。</p>
+          </div>
+          <label class="switch mt-2">
+            <input type="checkbox" name="crawl_now" data-type="bool" checked>
+            <span class="switch__track"></span>
+            <span class="switch__label">导入后立即加入抓取队列</span>
+          </label>
+          <div class="form-actions mt-2">
+            <button type="submit" class="btn btn--primary btn--sm">{{ icon('upload', 15) }}开始导入</button>
+          </div>
+        </form>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card__header card__header--bordered">
+        <div class="card__titles">
+          <p class="card__title">{{ icon('zap', 16) }}维护操作</p>
+          <p class="card__desc">清理与索引维护，执行前建议先创建快照</p>
+        </div>
+      </div>
+      <div class="card__body">
+        <div class="stack stack--sm">
+          <div class="row row--between">
+            <div class="truncate"><p class="strong text-sm">优化数据库</p><p class="text-xs text-muted">执行 VACUUM / ANALYZE 回收空间并更新统计信息</p></div>
+            <button type="button" class="btn btn--secondary btn--xs" data-action="maintenance" data-mode="optimize">{{ icon('zap', 13) }}执行</button>
+          </div>
+          <div class="row row--between">
+            <div class="truncate"><p class="strong text-sm">重建全文索引</p><p class="text-xs text-muted">重新生成 FTS5 索引，修复搜索异常</p></div>
+            <button type="button" class="btn btn--secondary btn--xs" data-action="maintenance" data-mode="rebuild_fts">{{ icon('refresh', 13) }}执行</button>
+          </div>
+          <div class="row row--between">
+            <div class="truncate"><p class="strong text-sm">清理过期日志</p><p class="text-xs text-muted">删除超过保留期的抓取日志与搜索日志</p></div>
+            <button type="button" class="btn btn--danger btn--xs" data-action="maintenance" data-mode="purge_logs">{{ icon('trash', 13) }}执行</button>
+          </div>
+          <div class="row row--between">
+            <div class="truncate"><p class="strong text-sm">应用消息保留策略</p><p class="text-xs text-muted">按「消息保留天数」删除超期消息，0 表示永久保留</p></div>
+            <button type="button" class="btn btn--danger btn--xs" data-action="maintenance" data-mode="apply_retention">{{ icon('trash', 13) }}执行</button>
+          </div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('terminal', 16) }}API 调用示例</p>
+        <p class="card__desc">使用 API 令牌访问搜索接口，令牌在「系统设置 → API 令牌」中创建</p>
+      </div>
+      <div class="card__actions"><a class="btn btn--ghost btn--xs" href="/docs" target="_blank" rel="noopener">{{ icon('external-link', 13) }}查看 /docs</a></div>
+    </div>
+    <div class="card__body">
+      <pre class="code-block">curl -H "Authorization: Bearer tgs_your_token" \
+  "http://&lt;your-host&gt;:8080/api/search?q=关键词&amp;limit=20"</pre>
+      <p class="field__hint mt-2">也可以通过 <code class="inline">X-API-Token</code> 请求头传递令牌；请将地址替换为实际部署地址。</p>
+    </div>
+  </section>
+</div>
+{% endblock %}

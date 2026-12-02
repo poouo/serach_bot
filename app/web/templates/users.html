@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, avatar, empty_state, pagination %}
+{% set users = users|default([], true) %}
+{% set total = total|default(0) %}
+{% set page = page|default(1, true) %}
+{% set pages = pages|default(1, true) %}
+{% set q = q|default('') %}
+{% set stats = stats|default({}, true) %}
+{% set page_params = {'q': q} %}
+
+{% block title %}Bot 用户{% endblock %}
+{% block page_title %}Bot 用户{% endblock %}
+{% block page_subtitle %}通过 Telegram Bot 使用搜索的用户与偏好设置{% endblock %}
+
+{% block header_actions %}
+<button type="button" class="btn btn--secondary btn--sm" data-action="refresh-page">{{ icon('refresh', 15) }}刷新</button>
+<a class="btn btn--ghost btn--sm" href="/settings#bot">{{ icon('settings', 15) }}Bot 配置</a>
+{% endblock %}
+
+{% block content %}
+<div class="stack">
+  <section class="stat-grid" aria-label="用户统计">
+    <article class="stat-card tone-violet">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('users', 17) }}</span>用户总数</div>
+      <p class="stat-card__value">{{ fmt_count(stats.total|default(total)) }}</p>
+      <p class="stat-card__foot">全部通过 Bot 访问过的用户</p>
+    </article>
+    <article class="stat-card tone-teal">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('activity', 17) }}</span>近 7 天活跃</div>
+      <p class="stat-card__value">{{ fmt_count(stats.active_7d|default(0)) }}</p>
+      <p class="stat-card__foot">最近 7 天有搜索行为的用户</p>
+    </article>
+    <article class="stat-card tone-slate">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('search', 17) }}</span>本页搜索次数</div>
+      <p class="stat-card__value">{{ fmt_count(users|sum(attribute='search_count')) }}</p>
+      <p class="stat-card__foot">当前列表用户累计搜索次数</p>
+    </article>
+  </section>
+
+  <form class="filter-bar" method="get" action="/users" role="search">
+    <div class="field field--grow">
+      <label class="field__label" for="user-q">搜索用户</label>
+      <input class="input input--sm" id="user-q" type="search" name="q" value="{{ q }}" placeholder="用户名、昵称或 Telegram ID">
+    </div>
+    <div class="filter-bar__actions">
+      <button type="submit" class="btn btn--primary btn--sm">{{ icon('search', 14) }}搜索</button>
+      <a class="btn btn--ghost btn--sm" href="/users">重置</a>
+    </div>
+  </form>
+
+  <section class="card card--flush">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('users', 16) }}用户列表</p>
+        <p class="card__desc">共 {{ fmt_count(total) }} 位用户 · 第 {{ page }} / {{ pages }} 页</p>
+      </div>
+    </div>
+    {% if users %}
+    <div class="table-wrap">
+      <table class="table table--wide">
+        <thead>
+          <tr>
+            <th>用户</th>
+            <th>Telegram ID</th>
+            <th>语言</th>
+            <th class="cell-num">每页结果</th>
+            <th>隐藏 NSFW</th>
+            <th class="cell-num">搜索次数</th>
+            <th>注册时间</th>
+            <th>最近活跃</th>
+            <th>状态</th>
+            <th class="cell-actions">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for user in users %}
+          <tr>
+            <td class="cell-main">
+              <div class="entity">
+                {{ avatar(user.first_name or user.username or user.telegram_id, '', 32) }}
+                <span class="entity__text">
+                  <span class="entity__title">{{ user.first_name or '未设置昵称' }}</span>
+                  <span class="entity__meta">{% if user.username %}@{{ user.username }}{% else %}无用户名{% endif %}</span>
+                </span>
+              </div>
+            </td>
+            <td class="mono-cell">{{ user.telegram_id }}</td>
+            <td>{{ badge(user.language|default('zh'), 'info') }}</td>
+            <td class="cell-num">{{ user.results_per_page|default(5) }}</td>
+            <td>{% if user.hide_nsfw %}{{ badge('是', 'success') }}{% else %}{{ badge('否', 'muted') }}{% endif %}</td>
+            <td class="cell-num">{{ fmt_count(user.search_count|default(0)) }}</td>
+            <td class="cell-nowrap">{{ fmt_dt(user.created_at) }}</td>
+            <td class="cell-nowrap">{{ ago(user.last_seen_at) }}</td>
+            <td>{% if user.is_blocked %}{{ badge('已封禁', 'danger', true) }}{% else %}{{ badge('正常', 'success', true) }}{% endif %}</td>
+            <td class="cell-actions">
+              <button type="button" class="btn {% if user.is_blocked %}btn--secondary{% else %}btn--danger{% endif %} btn--xs" data-action="user-block" data-id="{{ user.telegram_id }}" data-blocked="{{ 1 if user.is_blocked else 0 }}">{% if user.is_blocked %}{{ icon('check', 13) }}解封{% else %}{{ icon('ban', 13) }}封禁{% endif %}</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ pagination(page, pages, '/users', page_params, total) }}
+    {% else %}
+    {% if q %}
+    {{ empty_state('users', '没有匹配的用户', '换个关键词试试。', '/users', '清空搜索') }}
+    {% else %}
+    {{ empty_state('users', '还没有 Bot 用户', '配置 Telegram Bot 后，用户首次搜索会自动注册并出现在这里。', '/settings#bot', '前往 Bot 配置') }}
+    {% endif %}
+    {% endif %}
+  </section>
+</div>
+{% endblock %}

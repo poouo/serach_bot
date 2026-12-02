@@ -1,0 +1,182 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, status_badge, avatar, empty_state, media_chip, pagination %}
+{% set messages = messages|default([], true) %}
+{% set total = total|default(0) %}
+{% set page = page|default(1, true) %}
+{% set pages = pages|default(1, true) %}
+{% set per_page = per_page|default(50) %}
+{% set q = q|default('') %}
+{% set channel_filter = channel_filter|default('') %}
+{% set media_filter = media_filter|default('all', true) %}
+{% set hidden_filter = hidden_filter|default('all', true) %}
+{% set date_from = date_from|default('') %}
+{% set date_to = date_to|default('') %}
+{% set channels = channels|default([], true) %}
+{% set stats = stats|default({}, true) %}
+{% set filter_qs = filter_qs|default('') %}
+{% set page_params = {'q': q, 'channel': channel_filter, 'media': (media_filter if media_filter != 'all' else ''), 'hidden': (hidden_filter if hidden_filter != 'all' else ''), 'date_from': date_from, 'date_to': date_to} %}
+
+{% block title %}内容管理{% endblock %}
+{% block page_title %}内容管理{% endblock %}
+{% block page_subtitle %}查看、隐藏或删除已抓取的消息数据{% endblock %}
+
+{% block header_actions %}
+<button type="button" class="btn btn--secondary btn--sm" data-action="refresh-page">{{ icon('refresh', 15) }}刷新</button>
+<a class="btn btn--ghost btn--sm" href="/filters">{{ icon('filter', 15) }}过滤规则</a>
+{% endblock %}
+
+{% block content %}
+<div class="stack">
+  <section class="stat-grid" aria-label="内容统计">
+    <article class="stat-card tone-teal">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('message', 17) }}</span>已索引消息</div>
+      <p class="stat-card__value">{{ fmt_count(stats.total|default(total)) }}</p>
+      <p class="stat-card__foot">当前数据库中的消息总量</p>
+    </article>
+    <article class="stat-card tone-green">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('eye', 17) }}</span>可见消息</div>
+      <p class="stat-card__value">{{ fmt_count(stats.visible|default(0)) }}</p>
+      <p class="stat-card__foot">可被搜索结果命中</p>
+    </article>
+    <article class="stat-card tone-amber">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('eye-off', 17) }}</span>已隐藏消息</div>
+      <p class="stat-card__value">{{ fmt_count(stats.hidden|default(0)) }}</p>
+      <p class="stat-card__foot">保留在库中但不参与搜索</p>
+    </article>
+    <article class="stat-card tone-slate">
+      <div class="stat-card__top"><span class="stat-card__icon">{{ icon('layers', 17) }}</span>本页显示</div>
+      <p class="stat-card__value">{{ messages|length }}</p>
+      <p class="stat-card__foot">每页最多 {{ per_page }} 条</p>
+    </article>
+  </section>
+
+  <form class="filter-bar" id="content-filter-form" method="get" action="/content" role="search" aria-label="内容筛选">
+    <div class="field field--grow">
+      <label class="field__label" for="content-q">关键词</label>
+      <input class="input input--sm" id="content-q" type="search" name="q" value="{{ q }}" placeholder="搜索消息文本">
+    </div>
+    <div class="field">
+      <label class="field__label" for="content-channel">频道</label>
+      <select class="select select--sm" id="content-channel" name="channel">
+        <option value="">全部频道</option>
+        {% for channel in channels %}
+        <option value="{{ channel.username }}"{% if channel_filter == channel.username %} selected{% endif %}>{{ channel.title or channel.username }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field">
+      <label class="field__label" for="content-media">媒体类型</label>
+      <select class="select select--sm" id="content-media" name="media" data-auto-submit>
+        <option value="all"{% if media_filter == 'all' %} selected{% endif %}>全部类型</option>
+        <option value="photo"{% if media_filter == 'photo' %} selected{% endif %}>图片</option>
+        <option value="video"{% if media_filter == 'video' %} selected{% endif %}>视频</option>
+        <option value="document"{% if media_filter == 'document' %} selected{% endif %}>文档</option>
+        <option value="audio"{% if media_filter == 'audio' %} selected{% endif %}>音频</option>
+        <option value="text"{% if media_filter == 'text' %} selected{% endif %}>纯文本</option>
+      </select>
+    </div>
+    <div class="field">
+      <label class="field__label" for="content-hidden">可见状态</label>
+      <select class="select select--sm" id="content-hidden" name="hidden" data-auto-submit>
+        <option value="all"{% if hidden_filter == 'all' %} selected{% endif %}>全部状态</option>
+        <option value="visible"{% if hidden_filter == 'visible' %} selected{% endif %}>仅可见</option>
+        <option value="hidden"{% if hidden_filter == 'hidden' %} selected{% endif %}>仅已隐藏</option>
+      </select>
+    </div>
+    <div class="field">
+      <label class="field__label" for="content-date-from">起始日期</label>
+      <input class="input input--sm" id="content-date-from" type="date" name="date_from" value="{{ date_from }}">
+    </div>
+    <div class="field">
+      <label class="field__label" for="content-date-to">结束日期</label>
+      <input class="input input--sm" id="content-date-to" type="date" name="date_to" value="{{ date_to }}">
+    </div>
+    <div class="filter-bar__actions">
+      <button type="submit" class="btn btn--primary btn--sm">{{ icon('filter', 14) }}筛选</button>
+      <a class="btn btn--ghost btn--sm" href="/content">重置</a>
+    </div>
+  </form>
+
+  <div class="bulk-bar" data-bulk-bar hidden>
+    <span>已选择 <strong data-bulk-count>0</strong> 条消息</span>
+    <button type="button" class="btn btn--secondary btn--xs" data-action="content-bulk-hide">{{ icon('eye-off', 13) }}隐藏</button>
+    <button type="button" class="btn btn--secondary btn--xs" data-action="content-bulk-unhide">{{ icon('eye', 13) }}取消隐藏</button>
+    <button type="button" class="btn btn--danger btn--xs" data-action="content-bulk-delete">{{ icon('trash', 13) }}删除</button>
+    <span class="spacer"></span>
+    <span class="text-xs text-muted">批量操作只作用于勾选的行</span>
+    <button type="button" class="btn btn--ghost btn--xs" data-action="refresh-page">清空选择</button>
+  </div>
+
+  <section class="card card--flush">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('layers', 16) }}已抓取数据</p>
+        <p class="card__desc">共 <span data-content-total>{{ fmt_count(total) }}</span> 条 · 第 {{ page }} / {{ pages }} 页 · 「全部匹配」操作作用于当前筛选条件</p>
+      </div>
+      <div class="card__actions">
+        <button type="button" class="btn btn--secondary btn--xs" data-action="content-purge" data-mode="hide">{{ icon('eye-off', 13) }}隐藏全部匹配</button>
+        <button type="button" class="btn btn--danger btn--xs" data-action="content-purge" data-mode="delete">{{ icon('alert', 13) }}删除全部匹配</button>
+      </div>
+    </div>
+    {% if messages %}
+    <div class="table-wrap">
+      <table class="table table--wide" id="content-table">
+        <thead>
+          <tr>
+            <th class="cell-check"><input type="checkbox" data-check-all="message_ids" aria-label="全选消息"></th>
+            <th>消息内容</th>
+            <th>媒体</th>
+            <th class="cell-num">浏览 / 转发</th>
+            <th>发布时间</th>
+            <th>状态</th>
+            <th class="cell-actions">操作</th>
+          </tr>
+        </thead>
+        <tbody>
+          {% for message in messages %}
+          {% set message_url = message.url|default('https://t.me/' ~ (message.channel_username|default('')) ~ '/' ~ (message.msg_id|default(0))) %}
+          <tr>
+            <td class="cell-check"><input type="checkbox" name="message_ids" value="{{ message.id }}" aria-label="选择消息 #{{ message.msg_id }}"></td>
+            <td class="cell-main">
+              <div class="content-cell">
+                <span class="text-xs text-muted">
+                  {{ message.channel_title or ('@' ~ message.channel_username) }}
+                  <span class="sep">·</span>
+                  <a href="{{ message_url }}" target="_blank" rel="noopener">#{{ message.msg_id }} {{ icon('external-link', 11) }}</a>
+                </span>
+                <span class="clamp-2">{{ message.text|default('（无文字内容）') }}</span>
+              </div>
+            </td>
+            <td>{{ media_chip(message.media_type) }}</td>
+            <td class="cell-num">{{ fmt_count(message.views|default(0)) }} / {{ fmt_count(message.forwards|default(0)) }}</td>
+            <td class="cell-nowrap">{{ fmt_dt(message.posted_at) }}<div class="text-xs text-muted">{{ ago(message.posted_at) }}</div></td>
+            <td>{% if message.hidden %}{{ badge('已隐藏', 'warn', true) }}{% else %}{{ badge('可见', 'success', true) }}{% endif %}</td>
+            <td class="cell-actions">
+              <a class="icon-btn icon-btn--sm" href="{{ message_url }}" target="_blank" rel="noopener" title="打开原消息" aria-label="打开原消息">{{ icon('external-link', 15) }}</a>
+              {% if message.hidden %}
+              <button type="button" class="icon-btn icon-btn--sm" data-action="content-row-unhide" data-id="{{ message.id }}" title="取消隐藏" aria-label="取消隐藏">{{ icon('eye', 15) }}</button>
+              {% else %}
+              <button type="button" class="icon-btn icon-btn--sm" data-action="content-row-hide" data-id="{{ message.id }}" title="隐藏消息" aria-label="隐藏消息">{{ icon('eye-off', 15) }}</button>
+              {% endif %}
+              <button type="button" class="icon-btn icon-btn--sm icon-btn--danger" data-action="content-row-delete" data-id="{{ message.id }}" title="删除消息" aria-label="删除消息">{{ icon('trash', 15) }}</button>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {{ pagination(page, pages, '/content', page_params, total) }}
+    {% else %}
+    {% if q or channel_filter or (media_filter != 'all') or (hidden_filter != 'all') or date_from or date_to %}
+    {{ empty_state('layers', '没有符合筛选条件的数据', '尝试放宽筛选范围，或重置筛选条件。', '/content', '重置筛选') }}
+    {% else %}
+    {{ empty_state('layers', '还没有抓取到内容', '添加频道并完成抓取后，消息数据会出现在这里，可在此隐藏或删除。', '/channels', '前往频道管理') }}
+    {% endif %}
+    {% endif %}
+    <div class="card__footer">
+      <span>隐藏的消息不会出现在搜索结果中，删除操作不可恢复。</span>
+      <a class="text-xs" href="/filters">配置自动过滤规则 {{ icon('arrow-right', 12) }}</a>
+    </div>
+  </section>
+</div>
+{% endblock %}

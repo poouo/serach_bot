@@ -1,0 +1,115 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, avatar, csrf_field %}
+{% set admin = admin|default({}, true) %}
+{% set message = message|default('', true) %}
+{% set level = level|default('info') %}
+
+{% block title %}账户安全{% endblock %}
+{% block page_title %}账户安全{% endblock %}
+{% block page_subtitle %}管理管理员账户信息与登录密码{% endblock %}
+
+{% block header_actions %}
+<a class="btn btn--ghost btn--sm" href="/logout" data-action="logout-confirm">{{ icon('logout', 15) }}退出登录</a>
+{% endblock %}
+
+{% block content %}
+<div class="stack">
+  {% if message %}
+  <div class="alert{% if level == 'success' %} alert--success{% elif level == 'info' %} alert--info{% endif %}">{{ icon('check-circle' if level == 'success' else 'info', 16) }}<span>{{ message }}</span></div>
+  {% endif %}
+
+  <div class="grid grid--2">
+    <section class="card">
+      <div class="card__header card__header--bordered">
+        <div class="card__titles">
+          <p class="card__title">{{ icon('shield', 16) }}管理员信息</p>
+          <p class="card__desc">当前登录账户的只读信息</p>
+        </div>
+      </div>
+      <div class="card__body">
+        <div class="row mb-3">
+          {{ avatar(admin.username|default(admin_username), '', 52) }}
+          <div class="truncate">
+            <p class="strong" style="font-size: 16px;">{{ admin.username|default(admin_username|default('admin')) }}</p>
+            <p class="text-xs text-muted">管理员 · 唯一账户</p>
+          </div>
+          <span class="spacer"></span>
+          {{ badge('已登录', 'success', true) }}
+        </div>
+        <dl class="info-grid">
+          <div class="info-item"><dt>用户名</dt><dd class="text-mono">{{ admin.username|default(admin_username|default('admin')) }}</dd></div>
+          <div class="info-item"><dt>创建时间</dt><dd>{% if admin.created_at %}{{ fmt_dt(admin.created_at, true) }}{% else %}—{% endif %}</dd></div>
+          <div class="info-item"><dt>最近更新</dt><dd>{% if admin.updated_at %}{{ fmt_dt(admin.updated_at, true) }}{% else %}—{% endif %}</dd></div>
+          <div class="info-item"><dt>上次登录</dt><dd>{% if admin.last_login_at %}{{ fmt_dt(admin.last_login_at, true) }}<div class="text-xs text-muted">{{ ago(admin.last_login_at) }}</div>{% else %}首次登录{% endif %}</dd></div>
+        </dl>
+        <div class="form-note mt-3">{{ icon('info', 15) }}<span>管理员会话有效期由 <code class="inline">TG_SESSION_MAX_AGE</code> 控制，退出登录后需要重新验证密码。</span></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card__header card__header--bordered">
+        <div class="card__titles">
+          <p class="card__title">{{ icon('lock', 16) }}修改密码</p>
+          <p class="card__desc">更新后当前会话仍有效，下次登录需使用新密码</p>
+        </div>
+      </div>
+      <div class="card__body">
+        <form class="stack stack--sm" method="post" action="/account/password" data-busy-on-submit autocomplete="off">
+          {{ csrf_field(csrf_token) }}
+          <div class="field">
+            <label class="field__label" for="current-password">当前密码</label>
+            <div class="password-field">
+              <input class="input" id="current-password" name="current_password" type="password" required autocomplete="current-password">
+              <button type="button" class="icon-btn" data-action="toggle-password" data-target="current-password" aria-label="显示密码" aria-pressed="false">
+                <span class="pw-eye">{{ icon('eye', 17) }}</span>
+                <span class="pw-eye-off">{{ icon('eye-off', 17) }}</span>
+              </button>
+            </div>
+          </div>
+          <div class="field">
+            <label class="field__label" for="new-password">新密码</label>
+            <div class="password-field">
+              <input class="input" id="new-password" name="new_password" type="password" required minlength="8" autocomplete="new-password">
+              <button type="button" class="icon-btn" data-action="toggle-password" data-target="new-password" aria-label="显示密码" aria-pressed="false">
+                <span class="pw-eye">{{ icon('eye', 17) }}</span>
+                <span class="pw-eye-off">{{ icon('eye-off', 17) }}</span>
+              </button>
+            </div>
+            <p class="field__hint">至少 8 位，建议包含大小写字母、数字与符号。</p>
+          </div>
+          <div class="field">
+            <label class="field__label" for="confirm-password">确认新密码</label>
+            <div class="password-field">
+              <input class="input" id="confirm-password" name="confirm_password" type="password" required minlength="8" autocomplete="new-password">
+              <button type="button" class="icon-btn" data-action="toggle-password" data-target="confirm-password" aria-label="显示密码" aria-pressed="false">
+                <span class="pw-eye">{{ icon('eye', 17) }}</span>
+                <span class="pw-eye-off">{{ icon('eye-off', 17) }}</span>
+              </button>
+            </div>
+          </div>
+          <div class="form-actions">
+            <button type="submit" class="btn btn--primary btn--sm">{{ icon('check', 15) }}更新密码</button>
+            <span class="text-xs text-muted">修改密码后建议同时更新密码管理工具中的记录。</span>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <section class="card">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('help', 16) }}安全建议</p>
+        <p class="card__desc">保护管理后台的访问安全</p>
+      </div>
+    </div>
+    <div class="card__body">
+      <div class="grid grid--3">
+        <div class="form-note">{{ icon('key', 15) }}<span>首次启动的随机密码保存在 <code class="inline">data/initial_admin_password.txt</code> 或容器启动日志中，请尽快修改。</span></div>
+        <div class="form-note">{{ icon('globe', 15) }}<span>生产环境建议配置 HTTPS（<code class="inline">BASE_URL=https://...</code>），避免密码与会话在明文链路中传输。</span></div>
+        <div class="form-note">{{ icon('shield', 15) }}<span>不要在公网暴露 <code class="inline">/docs</code> 与后台入口而不设防；可通过反向代理限制访问来源 IP。</span></div>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}

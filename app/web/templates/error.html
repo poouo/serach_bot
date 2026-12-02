@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="csrf-token" content="{{ csrf_token|default('') }}">
+<meta name="color-scheme" content="light dark">
+<title>{{ code|default('错误') }} · {{ app_name|default('TG Search') }}</title>
+<script>
+(function () {
+  var theme = 'light';
+  try {
+    var saved = window.localStorage.getItem('tgsearch-theme');
+    if (saved === 'dark' || saved === 'light') theme = saved;
+  } catch (err) { /* storage may be disabled */ }
+  document.documentElement.setAttribute('data-theme', theme);
+})();
+</script>
+<link rel="stylesheet" href="/static/css/admin.css">
+</head>
+<body>
+{% from "macros.html" import icon %}
+<main class="error-shell">
+  <div class="error-card">
+    <span class="error-card__mark">{{ icon('alert', 26) }}</span>
+    <p class="error-card__code">{{ code|default('500') }}</p>
+    <h1>{% if code == 404 %}页面不存在{% elif code == 403 %}没有访问权限{% else %}出错了{% endif %}</h1>
+    <p>{{ message|default('服务器处理请求时发生错误，请稍后重试。') }}</p>
+    <div class="error-card__actions">
+      <a class="btn btn--primary btn--sm" href="/">{{ icon('dashboard', 15) }}返回仪表盘</a>
+      <button type="button" class="btn btn--secondary btn--sm" data-action="theme-toggle">{{ icon('sun', 15) }}切换主题</button>
+    </div>
+    <p class="text-xs text-muted mt-3">{{ app_name|default('TG Search') }} v{{ version|default('1.0.0') }}</p>
+  </div>
+</main>
+<script src="/static/js/admin.js" defer></script>
+</body>
+</html>

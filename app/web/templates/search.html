@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, avatar, empty_state, media_chip, pagination %}
+{% set q = q|default('') %}
+{% set items = items|default([], true) %}
+{% set total = total|default(0) %}
+{% set page = page|default(1, true) %}
+{% set pages = pages|default(1, true) %}
+{% set per_page = per_page|default(20) %}
+{% set took_ms = took_ms|default(0) %}
+{% set sort = sort|default('relevance', true) %}
+{% set channel_filter = channel_filter|default('') %}
+{% set media_filter = media_filter|default('') %}
+{% set errors = errors|default([], true) %}
+{% set channels = channels|default([], true) %}
+{% set top_queries = top_queries|default([], true) %}
+{% set page_params = {'q': q, 'channel': channel_filter, 'type': media_filter, 'sort': sort} %}
+{% set sort_labels = {'relevance': '相关度', 'newest': '最新发布', 'oldest': '最早发布'} %}
+{% set media_options = [('', '全部类型'), ('photo', '图片'), ('video', '视频'), ('document', '文档'), ('audio', '音频'), ('link', '链接')] %}
+{% set has_query = q or channel_filter or media_filter %}
+
+{% block title %}搜索索引{% endblock %}
+{% block page_title %}搜索索引{% endblock %}
+{% block page_subtitle %}直接在已索引的公开频道消息中检索，支持过滤语法{% endblock %}
+
+{% block header_actions %}
+<a class="btn btn--secondary btn--sm" href="/search">{{ icon('refresh', 15) }}清空条件</a>
+<a class="btn btn--ghost btn--sm" href="/logs?tab=search">{{ icon('logs', 15) }}搜索日志</a>
+{% endblock %}
+
+{% block content %}
+<div class="stack">
+  <section class="search-hero">
+    <form class="search-form" action="/search" method="get" role="search">
+      <div class="search-hero__form">
+        <div class="search-hero__input">
+          {{ icon('search', 18) }}
+          <input class="input" id="search-q" type="search" name="q" value="{{ q }}" placeholder="输入关键词，例如：AI 模型、channel:durov、has:photo、after:2026-01-01" aria-label="搜索关键词" autocomplete="off">
+        </div>
+        <button type="submit" class="btn btn--primary btn--lg">{{ icon('search', 16) }}搜索</button>
+      </div>
+      <div class="search-hero__filters">
+        <select class="select" name="channel" aria-label="按频道过滤">
+          <option value="">全部频道</option>
+          {% for channel in channels %}
+          <option value="{{ channel.username }}"{% if channel_filter == channel.username %} selected{% endif %}>{{ channel.title or channel.username }}</option>
+          {% endfor %}
+        </select>
+        <select class="select" name="type" aria-label="按媒体类型过滤">
+          {% for value, label in media_options %}
+          <option value="{{ value }}"{% if media_filter == value %} selected{% endif %}>{{ label }}</option>
+          {% endfor %}
+        </select>
+        <select class="select" name="sort" aria-label="排序方式">
+          <option value="relevance"{% if sort == 'relevance' %} selected{% endif %}>按相关度</option>
+          <option value="newest"{% if sort == 'newest' %} selected{% endif %}>最新发布</option>
+          <option value="oldest"{% if sort == 'oldest' %} selected{% endif %}>最早发布</option>
+        </select>
+        <button type="submit" class="btn btn--secondary btn--sm">应用筛选</button>
+        <span class="spacer"></span>
+        <div class="syntax-chips" aria-label="搜索语法示例">
+          <button type="button" class="syntax-chip" data-syntax="channel:name">channel:name</button>
+          <button type="button" class="syntax-chip" data-syntax="has:photo">has:photo</button>
+          <button type="button" class="syntax-chip" data-syntax="has:video">has:video</button>
+          <button type="button" class="syntax-chip" data-syntax="after:2026-01-01">after:2026-01-01</button>
+          <button type="button" class="syntax-chip" data-syntax="views:&gt;1000">views:&gt;1000</button>
+          <button type="button" class="syntax-chip" data-syntax="-排除词">-排除词</button>
+          <button type="button" class="syntax-chip" data-syntax="&quot;精确短语&quot;">"精确短语"</button>
+        </div>
+      </div>
+    </form>
+  </section>
+
+  {% if errors %}
+  <div class="stack stack--sm">
+    {% for error in errors %}
+    <div class="alert alert--info">{{ icon('info', 16) }}<span>{{ error }}</span></div>
+    {% endfor %}
+  </div>
+  {% endif %}
+
+  <div class="grid grid--sidebar">
+    <div class="stack">
+      <div class="result-meta">
+        {% if has_query %}
+        {% if q %}<span>关键词 <strong>{{ q }}</strong></span>{% endif %}
+        <span>共 <strong>{{ fmt_count(total) }}</strong> 条结果</span>
+        <span>用时 {{ fmt_ms(took_ms) }}</span>
+        <span>第 {{ page }} / {{ pages }} 页</span>
+        {% else %}
+        <span>输入关键词开始搜索</span>
+        {% endif %}
+        <span class="spacer"></span>
+        <span>排序：{{ sort_labels.get(sort, sort) }}</span>
+      </div>
+
+      {% if items %}
+      <div class="result-list">
+        {% for item in items %}
+        {% set channel_name = item.channel_title or item.channel_username or '未知频道' %}
+        {% set message_url = item.url|default('https://t.me/' ~ (item.channel_username|default('')) ~ '/' ~ (item.msg_id|default(0))) %}
+        <article class="result-card" data-result-id="{{ item.id }}">
+          <div class="result-card__head">
+            {{ avatar(channel_name, item.channel_avatar|default(''), 30) }}
+            <a class="result-card__channel" href="/channels?q={{ item.channel_username|urlencode }}">{{ channel_name }}</a>
+            <span class="text-xs text-muted">@{{ item.channel_username }}</span>
+            <span class="result-card__time">{{ fmt_dt(item.posted_at) }} · {{ ago(item.posted_at) }}</span>
+            {% if item.is_pinned %}{{ badge('置顶', 'primary') }}{% endif %}
+            {{ media_chip(item.media_type) }}
+            <span class="spacer"></span>
+            <span class="text-xs text-muted">#{{ item.msg_id }}</span>
+          </div>
+          {% if item.thumb_url %}
+          <a href="{{ message_url }}" target="_blank" rel="noopener" aria-label="打开消息媒体">
+            <img class="result-card__thumb" src="{{ item.thumb_url }}" alt="消息媒体缩略图" loading="lazy" referrerpolicy="no-referrer">
+          </a>
+          {% endif %}
+          <p class="result-card__snippet">{{ item.snippet_html|default('')|safe }}</p>
+          {% if item.link_url %}
+          <a class="result-card__link" href="{{ item.link_url }}" target="_blank" rel="noopener">
+            {{ icon('link', 14) }}<span>{{ item.link_title or item.link_url }}</span>{{ icon('arrow-up-right', 13) }}
+          </a>
+          {% endif %}
+          <div class="result-card__foot">
+            <span>{{ icon('eye', 13) }} {{ fmt_count(item.views|default(0)) }} 浏览</span>
+            <span>{{ icon('send', 13) }} {{ fmt_count(item.forwards|default(0)) }} 转发</span>
+            <span class="sep">·</span>
+            <span>{{ fmt_dt(item.posted_at, true) }}</span>
+            <span class="spacer"></span>
+            <div class="result-card__actions">
+              <a class="btn btn--secondary btn--xs" href="{{ message_url }}" target="_blank" rel="noopener">{{ icon('external-link', 13) }}打开原消息</a>
+              <a class="btn btn--ghost btn--xs" href="/channels?q={{ item.channel_username|urlencode }}">查看频道</a>
+              <button type="button" class="icon-btn icon-btn--sm icon-btn--danger" data-action="message-delete" data-id="{{ item.id }}" title="删除消息索引" aria-label="删除消息索引">{{ icon('trash', 14) }}</button>
+            </div>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {{ pagination(page, pages, '/search', page_params, total) }}
+      {% else %}
+      <section class="card">
+        {% if has_query %}
+        {{ empty_state('search', '没有找到匹配的消息', '试试更短的关键词，或减少过滤条件；也可以使用 channel:、has:photo 等语法缩小范围。', '/search', '重新搜索') }}
+        {% else %}
+        {{ empty_state('search', '开始搜索消息索引', '所有已抓取的公开频道消息都可以在这里全文检索，支持媒体类型、频道与时间范围过滤。', '/channels', '先添加频道') }}
+        {% endif %}
+      </section>
+      {% endif %}
+    </div>
+
+    <aside class="stack">
+      <section class="card aside-card">
+        <div class="card__header card__header--bordered">
+          <div class="card__titles"><p class="card__title">{{ icon('help', 16) }}搜索语法</p></div>
+        </div>
+        <div class="card__body">
+          <div class="tip-list">
+            <p class="tip-item">{{ icon('send', 14) }}<span><code>channel:name</code> 只搜索指定频道，例如 <code>channel:durov</code></span></p>
+            <p class="tip-item">{{ icon('image', 14) }}<span><code>has:photo</code> / <code>has:video</code> / <code>has:document</code> 按媒体类型筛选</span></p>
+            <p class="tip-item">{{ icon('clock', 14) }}<span><code>after:2026-01-01</code>、<code>before:2026-12-31</code> 限定发布时间</span></p>
+            <p class="tip-item">{{ icon('eye', 14) }}<span><code>views:&gt;1000</code> 按浏览量过滤</span></p>
+            <p class="tip-item">{{ icon('minus', 14) }}<span><code>-排除词</code> 排除包含该词的消息</span></p>
+            <p class="tip-item">{{ icon('search', 14) }}<span><code>"精确短语"</code> 使用引号进行短语匹配</span></p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card aside-card">
+        <div class="card__header card__header--bordered">
+          <div class="card__titles"><p class="card__title">{{ icon('sparkles', 16) }}热门搜索</p></div>
+        </div>
+        <div class="card__body">
+          {% if top_queries %}
+          <div class="chip-list">
+            {% for query in top_queries[:12] %}
+            <a class="chip" href="/search?q={{ query.query|urlencode }}" title="命中 {{ fmt_count(query.hits|default(0)) }} 次 · {{ ago(query.last_at|default(now_ts)) }}">{{ query.query }}</a>
+            {% endfor %}
+          </div>
+          {% else %}
+          <p class="text-sm text-muted">暂无热门搜索记录。</p>
+          {% endif %}
+        </div>
+      </section>
+
+      <section class="card aside-card">
+        <div class="card__header card__header--bordered">
+          <div class="card__titles"><p class="card__title">{{ icon('info', 16) }}索引提示</p></div>
+        </div>
+        <div class="card__body">
+          <p class="text-sm text-muted">搜索结果来自本地已索引的消息，新消息需要等待频道抓取完成后才会出现。删除消息索引不会影响 Telegram 上的原始消息。</p>
+        </div>
+      </section>
+    </aside>
+  </div>
+</div>
+{% endblock %}

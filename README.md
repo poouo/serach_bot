@@ -1,0 +1,637 @@
+# TG Search Bot
+
+一个**不需要 Telegram 用户账号（小号）**的公开频道搜索机器人：通过匿名抓取 Telegram 公开频道预览页建立本地全文索引，同时提供 Telegram Bot、Web 管理后台和 REST API，一条 docker compose 命令即可部署。
+
+> 后台 UI 的设计语言参考了 Forwardx（侧栏分组、stat 卡片、oklch 主题变量、浅色/深色切换）。
+
+[![Build and push Docker image](https://github.com/poouo/serach_bot/actions/workflows/docker.yml/badge.svg)](https://github.com/poouo/serach_bot/actions/workflows/docker.yml)
+
+- 仓库：https://github.com/poouo/serach_bot
+- 镜像：ghcr.io/poouo/serach_bot
+- 部署：git clone 后运行 sudo bash deploy.sh（交互式菜单，拉取现成镜像，本机无需编译）
+
+---
+
+## 核心特性
+
+**数据获取**
+- 只依赖公开的 t.me/s/<username> 网页预览，**无需登录、无需小号、无需 Telegram API ID**
+- 支持公开频道增量抓取、历史消息回填、单频道独立周期、优先级、自动退避、连续失败自动停用
+- 从已索引消息里自动挖掘新的公开频道（频道发现），点击确认即可加入索引
+- 支持 HTTP/SOCKS 代理、UA 轮换、请求间隔与并发控制，降低被 t.me 限流的概率
+
+**搜索**
+- SQLite FTS5 全文索引，中文使用 bigram 分词（"人工智能"、"智能" 都能搜到），英文按单词/前缀匹配
+- 支持精确短语、排除词、频道过滤、时间过滤、媒体类型过滤、浏览量过滤、排序和分页
+- 搜索结果高亮、摘要、原消息链接、频道信息、媒体预览字段
+- 性能足够个人/小团队使用：十万级消息通常毫秒到百毫秒级返回
+
+**Telegram Bot**
+- 命令搜索 + 私聊直接发关键词搜索
+- **内联模式**：在任意聊天输入 @your_bot 关键词就能直接分享搜索结果
+- 翻页、每页条数、语言（中文/英文）、隐藏 NSFW 频道等用户设置
+- 关键词订阅提醒：频道有新消息命中关键词时主动私聊推送
+- 用户限流、封禁管理，防止被刷
+
+**Web 管理后台**
+- 仪表盘：消息趋势图、频道健康度、抓取队列、搜索统计、媒体分布、Top 频道
+- 频道管理：添加/批量导入/导出、抓取/回填、启停、标签、优先级、周期、错误状态
+- 搜索控制台：直接体验搜索语法、查看耗时与结果、删除违规消息
+- 内容管理：按关键词/频道/媒体类型/日期/隐藏状态筛选已抓数据，批量隐藏、取消隐藏、删除，按筛选条件批量清理
+- 过滤规则：关键词或正则规则，抓取时直接丢弃（reject）或仅隐藏不参与搜索（hide），支持对已有数据一键回溯应用
+- 搜索词屏蔽：管理员配置敏感搜索词，Bot/内联/公开 API 命中后直接拒绝；支持普通关键词、正则和精确匹配
+- 频道发现、Bot 用户管理、抓取/搜索/审计日志
+- 运行时参数在线修改（无需重启）、API Token 管理、数据库快照下载、JSONL 导出、频道导入、索引维护
+- 密码登录 + 登录限流 + CSRF + 审计日志，浅色/深色主题、移动端适配
+
+---
+
+## 界面预览
+
+> 截图来自真实抓取 t.me/telegram 的演示数据；后台支持浅色/深色主题一键切换，移动端侧栏自动收起。
+
+| 仪表盘 | 内容管理（筛选 / 隐藏 / 删除） |
+| --- | --- |
+| ![仪表盘](docs/screenshots/dashboard.png) | ![内容管理](docs/screenshots/content.png) |
+
+| 过滤规则（关键词 / 正则） | 搜索索引 |
+| --- | --- |
+| ![过滤规则](docs/screenshots/filters.png) | ![搜索索引](docs/screenshots/search.png) |
+
+| 管理员登录（密码 + 登录限流 + CSRF） | 频道管理（抓取频率 / 优先级 / 启停） |
+| --- | --- |
+| ![登录](docs/screenshots/login.png) | ![频道管理](docs/screenshots/channels.png) |
+
+---
+
+## 工作原理
+
+Telegram 官方为公开频道提供了无需登录的网页预览页，例如：
+
+- 频道页面：https://t.me/s/telegram
+- 翻页：https://t.me/s/telegram?before=441
+- 单条消息永久链接：https://t.me/telegram/441
+
+本项目定时抓取这些页面（和普通访客浏览网页完全相同），解析消息文本、媒体类型、链接预览、浏览量和分页游标，写入 SQLite 并建立 FTS5 索引。Bot、Web 和 API 都只查询本地索引，不会调用 Telegram 的用户 API，因此不存在“养号/封号”问题。
+
+~~~mermaid
+flowchart LR
+    A[t.me/s 公开预览页] -->|httpx 抓取 + 限速/重试/代理| B[HTML 解析器]
+    B --> C[(SQLite WAL)]
+    C --> D[FTS5 全文索引]
+    C --> E[搜索服务]
+    D --> E
+    E --> F[Telegram Bot]
+    E --> G[Web 管理后台]
+    E --> H[REST API]
+    B --> I[频道发现候选]
+    E --> J[关键词订阅提醒]
+~~~
+
+**限制**：预览页只对“公开频道”开放（有 username、未被 Telegram 限制）。私密频道、群组、被限制地区/年龄内容的频道无法通过这种方式索引。项目不破解、不绕过任何访问控制。
+
+---
+
+## 一键部署（交互式脚本，推荐）
+
+镜像由 GitHub Actions 自动构建并推送到 GHCR，部署脚本只拉取现成镜像，**不在服务器上编译**。
+
+### 1. 准备
+
+- Linux / macOS 主机，已安装 Docker（脚本不需要 docker compose）
+- 服务器能访问 ghcr.io 与 t.me
+- 首次部署前，确认仓库的 GitHub Actions 已成功构建镜像（Actions 页面）；默认镜像地址：
+
+~~~
+ghcr.io/poouo/serach_bot:latest
+~~~
+
+- 如果 GHCR 包是私有的，脚本会在拉取失败时提示登录 ghcr.io；也可以到 GitHub 包设置里把镜像设为 Public
+
+### 2. 运行
+
+~~~bash
+git clone https://github.com/poouo/serach_bot.git
+cd serach_bot
+sudo bash deploy.sh
+~~~
+
+菜单会显示安装状态、容器状态、当前版本、镜像标签、访问端口、安装目录和数据目录；未安装时直接选择「安装」即可。
+
+- **安装**：交互式选择安装目录、数据目录、端口、管理员账号/密码、Bot Token、时区、抓取频率和镜像标签；自动写 .env（权限 600）、拉取镜像、启动容器并等待健康检查
+- **更新**：显示当前版本；先在线备份 SQLite 到 data/backups/pre-update-*.db，再拉取镜像并重建容器；新版本健康检查失败会自动回滚旧镜像
+- **卸载**：可选择仅删除容器、删除容器和镜像、或彻底删除容器/镜像/配置/数据；卸载时保留的配置和数据可以在下次运行脚本时「恢复安装」
+- **状态 / 日志**：版本、健康状态、端口、数据占用、容器资源与最近 80 行日志
+
+数据默认位于安装目录下的 data/，安装目录默认是 /opt/tg-search（root）或 ~/tg-search（普通用户），也可以在安装时自定义。
+
+### 3. 登录后台
+
+- 如果安装时设置了管理员密码，直接用它登录
+- 如果选择了自动生成密码，脚本完成安装后会显示初始密码；也可以在数据目录的 initial_admin_password.txt 查看
+
+访问 http://服务器IP:8080，用户名为安装时设置的管理员账号（默认 admin）。**登录后请立即在「账户安全」修改密码。**
+
+### 4. 添加频道
+
+后台进入「频道管理」→「添加频道」，支持一次粘贴多个：
+
+~~~
+telegram
+durov
+https://t.me/techcrunch
+@some_public_channel
+~~~
+
+默认添加后会立即抓取最新 15 页（约 300 条）并持续增量更新。也可以在「频道发现」里一键添加从消息中挖掘出的频道。
+
+### 5. 配置 Telegram Bot（可选）
+
+1. Telegram 找 @BotFather，发送 /newbot 创建 Bot，拿到 Token
+2. 编辑安装目录下的 .env，填入 BOT_TOKEN=123456:ABC... 和 BOT_USERNAME=your_bot_name（不带 @）
+3. 执行 docker restart tgsearch（或在脚本菜单里查看状态；不需要重建容器）
+4. 在 @BotFather 里给 Bot 开启内联模式：/setinline，随便填一个占位提示
+5. 建议设置命令列表：/setcommands，粘贴：
+
+~~~
+start - 开始使用
+help - 搜索语法帮助
+search - 搜索消息
+channels - 已索引频道
+stats - 索引统计
+settings - 个性化设置
+alerts - 关键词订阅
+about - 关于
+~~~
+
+6. 私聊 Bot 发送 /start 测试；在任意聊天输入 @your_bot 关键词测试内联搜索
+
+> 隐私模式：私聊命令不受影响。若希望 Bot 在群组里读取普通消息做搜索，需要用 /setprivacy 关闭隐私模式，并自行承担群组消息被索引的风险；一般不建议。
+
+---
+
+## 从源码构建（可选）
+
+适合二次开发或需要修改代码的场景：
+
+~~~bash
+git clone https://github.com/poouo/serach_bot.git
+cd serach_bot
+cp .env.example .env
+# 编辑 .env，至少设置强 ADMIN_PASSWORD
+docker compose up -d --build
+docker compose logs -f tgsearch
+~~~
+
+健康检查：curl http://127.0.0.1:8080/healthz
+
+## 版本、镜像与更新
+
+- GitHub Actions 工作流：.github/workflows/docker.yml
+- 构建平台：linux/amd64 与 linux/arm64（Docker Buildx + QEMU）
+- 镜像标签规则：
+  - latest：默认分支最新构建
+  - vX.Y.Z / X.Y.Z：推送 git tag vX.Y.Z 时构建（推荐正式发布）
+  - sha-xxxxxx：每次提交的构建
+- deploy.sh 菜单中的「当前版本」来自运行中容器的 /healthz（即 app/version.py），同时显示当前镜像标签；更新时会拉取目标标签并比较镜像 ID，若完全相同会提示已是最新，仍可选择重启容器应用配置
+- 发版流程：
+  1. 修改 app/version.py 中的版本号
+  2. git commit 后执行 git tag vX.Y.Z
+  3. git push origin main --tags
+  4. Actions 自动构建并推送镜像；服务器上执行 sudo bash deploy.sh 选择「更新」，按提示输入目标标签即可
+- 镜像地址：ghcr.io/poouo/serach_bot
+- 如果镜像包默认是私有的：到 GitHub 个人/组织 Packages 页面把包设为 Public，或在服务器上 docker login ghcr.io（脚本会在拉取失败时提示）
+
+## GitHub Actions 自动构建镜像
+
+工作流文件 .github/workflows/docker.yml：
+
+1. test 任务：Python 3.12 下安装依赖并运行完整 pytest，测试不通过不会构建镜像
+2. build 任务：QEMU + Buildx 构建多架构镜像，登录 GHCR 后推送 latest / 版本 / commit 等标签
+
+首次使用：
+- 在仓库 Actions 页面手动运行一次 Build and push Docker image（workflow_dispatch），或直接 push 代码触发
+- 如果看不到 Workflow，检查仓库 Settings → Actions → General 的权限设置
+- GHCR 包首次推送后默认可能是私有，需要在 Packages 设置里改为 Public，或让部署脚本登录
+
+---
+
+## 本地开发 / 手动部署
+
+~~~bash
+python -m venv .venv
+# Windows
+.venv\Scripts\activate
+# Linux/macOS
+source .venv/bin/activate
+
+pip install -r requirements-dev.txt
+cp .env.example .env
+# 修改 .env 中的 DATA_DIR=./data 等
+python -m app
+~~~
+
+打开 http://127.0.0.1:8080 。运行测试：
+
+~~~bash
+pytest -q
+~~~
+
+说明：
+- 必须单进程运行（SQLite 写入 + 内存调度器 + Bot 长轮询），不要用多个 uvicorn worker
+- 开发时可以用 scripts/seed_demo.py 灌入演示数据，方便看后台界面
+- 管理员密码重置：python scripts/reset_password.py --username admin --random
+
+---
+
+## 配置项
+
+### 环境变量（.env）
+
+修改后需要重启容器/进程。
+
+| 变量 | 默认值 | 说明 |
+| --- | --- | --- |
+| APP_NAME | TG Search | 后台显示名称 |
+| HOST / PORT | 0.0.0.0 / 8080 | 监听地址与端口 |
+| BASE_URL | 空 | 对外访问地址，HTTPS 部署时用于链接与安全 Cookie |
+| DISPLAY_TZ | Asia/Shanghai | 仅影响后台时间显示 |
+| ADMIN_USERNAME | admin | 管理员用户名 |
+| ADMIN_PASSWORD | 空 | 首次启动创建管理员；已存在时不覆盖 |
+| SECRET_KEY | 自动生成 | Session 签名密钥，持久化在 data/.secret_key |
+| BOT_TOKEN | 空 | Telegram Bot Token，留空则关闭 Bot |
+| BOT_USERNAME | 空 | Bot 用户名（不带 @） |
+| BOT_ENABLED | 1 | 是否启用 Bot |
+| BOT_WEBHOOK_URL | 空 | 可选，Webhook 公网地址；默认长轮询 |
+| CRAWL_ENABLED | 1 | 抓取调度总开关（后台可临时关闭） |
+| CRAWL_CONCURRENCY | 2 | 并发抓取频道数 |
+| CRAWL_DELAY_MS | 1200 | 页面请求间隔（毫秒） |
+| CRAWL_INTERVAL_SECONDS | 900 | 默认抓取周期 |
+| CRAWL_TIMEOUT_SECONDS | 20 | 单次请求超时 |
+| CRAWL_RETRIES | 3 | 请求重试次数 |
+| CRAWL_BACKFILL_PAGES | 15 | 新频道初始回填页数 |
+| CRAWL_PAGES_PER_RUN | 8 | 单轮增量最多页数 |
+| CRAWL_HISTORY_PAGES_PER_RUN | 1 | 每轮额外历史回填页数 |
+| CRAWL_PROXY | 空 | 抓取代理，http:// 或 socks5:// |
+| SEED_CHANNELS | 空 | 首次空库时自动导入的频道，逗号分隔 |
+| TRUST_PROXY_HEADERS | 0 | 反代场景下信任 X-Forwarded-For |
+| LOG_LEVEL | INFO | 日志级别 |
+| DATA_DIR | ./data（容器内 /data） | 数据库、备份、日志目录 |
+
+### 运行时设置（后台「系统设置」直接修改，立即生效）
+
+抓取并发/间隔/超时/回填页数/退避、频道发现开关、消息保留天数、搜索统计开关、全局屏蔽词、Bot 每页条数、Bot 限流、订阅提醒开关与每日上限、Web 搜索每页条数等。具体见后台设置页。
+
+---
+
+## 搜索语法
+
+Web 搜索框、Bot 的 /search 以及私聊搜索都支持以下语法（可组合）：
+
+| 语法 | 示例 | 说明 |
+| --- | --- | --- |
+| 关键词 | 人工智能 | 中文 bigram 全文检索，2 字以上效果最好 |
+| 精确短语 | "machine learning" | 双引号内按顺序匹配 |
+| 排除词 | -广告 | 排除包含该词的结果 |
+| 频道过滤 | channel:techcrunch | 只搜指定公开频道 |
+| 媒体类型 | has:photo / type:video | 图片 / 视频 / 文件(document) / 音频(audio) / 投票(poll) |
+| 链接 | has:link | 只搜带链接预览的消息 |
+| 时间 | after:2026-01-01 before:2026-06-01 date:2026-05-14 | 按发布日期过滤 |
+| 浏览量 | min_views:1000 max_views:50000 | 按浏览量过滤 |
+| 排序 | sort:newest / sort:relevance | 最新优先 / 相关度优先 |
+
+示例：
+
+~~~
+人工智能 channel:ai_frontier after:2026-01-01
+"open source" has:link -招聘
+电影 date:2026-05-14 sort:newest
+~~~
+
+**中文搜索说明**：中文按相邻两字（bigram）建索引，因此任意 2 字及以上的子串都能命中；单字查询会退化为 LIKE 扫描，数据量大时会慢一些，建议至少输入两个字。
+
+---
+
+## 管理后台
+
+| 页面 | 功能 |
+| --- | --- |
+| 仪表盘 | 消息/频道/用户/抓取队列统计、14 天趋势图、媒体分布、Top 频道、最近抓取 |
+| 频道管理 | 添加、批量导入/导出、标签、优先级、抓取周期、立即抓取、历史回填、启停、删除 |
+| 频道详情 | 单频道状态、错误信息、最近消息、抓取历史、参数调整 |
+| 搜索索引 | 带过滤器的搜索控制台、高亮结果、耗时、删除消息 |
+| 内容管理 | 筛选已抓数据、批量隐藏/删除、按筛选条件清理、查看被隐藏消息 |
+| 过滤规则 | 关键词/正则规则：抓取时丢弃或隐藏，支持应用到已有数据 |
+| 频道发现 | 从消息中挖掘的候选频道，批准/忽略/批量批准 |
+| Bot 用户 | 用户列表、语言/偏好、搜索次数、封禁 |
+| 日志与监控 | 抓取任务、搜索日志、审计日志、24h 抓取成功率 |
+| 系统设置 | 运行时参数、Bot 状态、API Token、系统信息 |
+| 备份与导出 | 创建/下载数据库快照、导出频道 JSON、导出消息 JSONL、导入频道、维护操作 |
+| 账户设置 | 修改密码、最近登录 |
+
+API Token 在「系统设置 → API 令牌」创建，只显示一次。
+
+### 内容过滤与数据清理
+
+后台提供两层能力，适合处理广告、垃圾信息、违规内容以及误抓数据：
+
+**1. 过滤规则（/filters，抓取前生效）**
+
+| 动作 | 行为 |
+| --- | --- |
+| reject（丢弃） | 匹配的消息不会写入数据库；点击「应用到已有数据」时会删除已存在的匹配消息 |
+| hide（隐藏） | 消息正常入库、可在内容管理里查看，但不会出现在搜索结果和 Bot/API 中 |
+
+匹配方式支持「关键词」（不区分大小写的子串）和「正则表达式」。规则按顺序匹配，reject 优先于 hide。修改规则后立即生效；「将规则应用到已有数据」会扫描现有索引并执行删除/隐藏（大库可能耗时，建议低峰执行）。
+
+**2. 内容管理（/content，数据级操作）**
+
+- 组合筛选：关键词、频道、媒体类型、隐藏状态、日期范围
+- 勾选批量：隐藏 / 取消隐藏 / 删除
+- 按当前筛选条件一键「删除匹配数据」或「隐藏匹配数据」（二次确认）
+- 隐藏的消息不会出现在搜索中，但管理员仍可在内容管理里看到并恢复
+
+> 删除是物理删除（同时更新 FTS 索引与频道统计），不可恢复；建议先隐藏观察，确认无误后再批量删除，并定期下载数据库备份。
+
+**3. 搜索词屏蔽（查询层，后台「系统设置 → 搜索与 Bot」）**
+
+与上面两层作用于“已抓内容”不同，搜索词屏蔽作用于**用户的搜索请求本身**：
+
+- 在「搜索词屏蔽」文本框中每行填写一个词，保存后立即生效
+- 匹配规则（不区分大小写）：
+  - 普通词：查询中包含该词即拦截，例如 广告
+  - re: 前缀：正则表达式，例如 re:加\s*微信
+  - exact: 前缀：整个查询必须完全等于该值，例如 exact:某些完整查询
+  - 以 # 开头的行和空行会被忽略
+- 生效范围：Telegram Bot（命令、私聊、深链、内联模式、翻页）以及公开 API（返回 403）；**Web 管理后台不受限制**，方便管理员审核被屏蔽的内容
+- Bot 命中时会提示“该搜索词已被管理员屏蔽，请更换关键词”，内联模式直接返回空结果
+
+三种过滤能力可以组合使用：
+
+| 能力 | 作用对象 | 典型用途 |
+| --- | --- | --- |
+| 搜索词屏蔽 | 用户查询 | 阻止用户搜索某些敏感词 |
+| 结果过滤屏蔽词 | 命中消息的输出结果 | 搜索仍可用，但含相关词的消息不展示 |
+| 过滤规则 reject/hide | 抓取入库 / 搜索结果 | 源头丢弃或整条隐藏违规内容 |
+
+---
+
+## REST API
+
+交互式文档：http://服务器:8080/docs
+
+公开 API 需要在请求头带 Token，或使用 query 参数 token=：
+
+~~~bash
+TOKEN="tgs_xxxxxxxx"
+
+# 搜索
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8080/api/v1/search?q=人工智能&page=1&per_page=20"
+
+# 频道列表
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8080/api/v1/channels?limit=100"
+
+# 统计
+curl -H "Authorization: Bearer $TOKEN" \
+  "http://127.0.0.1:8080/api/v1/stats"
+~~~
+
+返回示例（search）：
+
+~~~json
+{
+  "query": "人工智能",
+  "total": 2,
+  "page": 1,
+  "pages": 1,
+  "per_page": 20,
+  "took_ms": 3,
+  "items": [
+    {
+      "id": 42,
+      "msg_id": 1200,
+      "channel": {"username": "ai_frontier", "title": "AI 前沿"},
+      "posted_at": 1796000000,
+      "text": "……",
+      "snippet": "……",
+      "media_type": null,
+      "views": 5200,
+      "url": "https://t.me/ai_frontier/1200"
+    }
+  ]
+}
+~~~
+
+管理 API（/api/admin/*）使用后台登录 Session + X-CSRF-Token，供后台页面调用，不建议第三方集成。
+
+---
+
+## 反向代理与 HTTPS
+
+推荐 Caddy（自动证书）：
+
+~~~
+search.example.com {
+    reverse_proxy 127.0.0.1:8080
+}
+~~~
+
+Nginx 示例：
+
+~~~nginx
+server {
+    listen 443 ssl http2;
+    server_name search.example.com;
+
+    ssl_certificate     /path/fullchain.pem;
+    ssl_certificate_key /path/privkey.pem;
+
+    location / {
+        proxy_pass http://127.0.0.1:8080;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+~~~
+
+设置 BASE_URL=https://search.example.com 与 TRUST_PROXY_HEADERS=1 后重启，Session Cookie 会启用 Secure。
+
+---
+
+## 数据、备份与迁移
+
+- 所有数据都在数据目录（容器内 /data）：tgsearch.db（WAL 模式）、backups/、logs/、.secret_key
+- 后台「备份与导出」可一键创建并下载数据库快照，也可以直接备份整个数据目录
+- 恢复：停止容器 → 用备份的 tgsearch.db 覆盖 data/tgsearch.db（同时删除 -wal/-shm）→ 启动
+- 迁移服务器：拷贝整个数据目录即可（.secret_key 一起拷贝可保持登录状态）
+- 建议定期把备份下载到其他机器
+
+~~~bash
+# 使用命名卷时，手动备份数据卷
+docker run --rm -v tg_search_bot_tgsearch-data:/data -v "$PWD":/backup \
+  alpine tar czf /backup/tgsearch-data.tar.gz -C /data .
+~~~
+
+---
+
+## 数据库与性能：SQLite、PostgreSQL 与单容器
+
+当前版本使用 **SQLite（WAL + FTS5 全文索引）**，数据库文件位于数据目录的 tgsearch.db。
+
+### SQLite 会有性能瓶颈吗？
+
+这个项目的典型负载是：**低频写入 + 读多写少**。抓取受 t.me 限流，通常每秒不到一个页面；搜索由 Bot/Web/API 触发，SQLite WAL 支持并发读。对个人或小团队（十万到百万级消息）来说，SQLite + FTS5 完全够用，本地测试搜索为毫秒级。
+
+可能出现瓶颈的场景：
+
+- 消息量达到数百万以上，或频繁执行全量 FTS 重建/大批量删除
+- 需要多个应用实例、多个 worker 同时运行（SQLite 单写者，不适合水平扩展）
+- 大量并发写入（例如同时运行很多爬虫实例）
+- 磁盘空间：中文 bigram 索引会让数据库文件膨胀到原始文本的数倍
+
+缓解方式：开启消息保留天数、限制频道数量和回填深度、定期执行后台的数据库优化，并监控仪表盘中的消息量和数据库大小。
+
+### 使用 PostgreSQL 是不是更好？
+
+PostgreSQL 在高并发、多实例、复杂查询和运维工具方面通常更强，但**不是换一个数据库地址就能用**：
+
+- 现有 schema、迁移、SQL 方言、连接/事务管理都需要改造
+- 全文检索需要改用 tsvector + 中文分词扩展（如 zhparser/pg_jieba），或者把搜索交给 Meilisearch/Elasticsearch；现在的中文 bigram FTS5 方案需要重写
+- 备份/恢复、测试和后台统计也要相应调整
+
+对本项目当前定位（单人/小团队、公开频道搜索、单机部署），SQLite 的零运维、单文件备份、单容器优势更明显。**当前版本不支持 PostgreSQL 模式。**
+
+### 可以只用单容器吗？
+
+- **SQLite：可以，当前就是单容器。** 一个 tgsearch 容器 + 一个宿主机数据目录，deploy.sh 也是按单容器设计。
+- **PostgreSQL：合理方案下至少两个容器（app + postgres），或使用外部托管数据库。** 把 PostgreSQL 塞进同一个容器会导致镜像臃肿、升级困难、备份/资源隔离复杂，不推荐。
+
+### 未来扩展建议
+
+1. 继续用 SQLite：先做消息保留、控制频道数量、定期优化索引（当前后台已提供）
+2. 搜索压力大：增加 Meilisearch / Elasticsearch 容器，SQLite 保留业务数据（变成两个容器）
+3. 需要多实例或高并发写入：迁移 PostgreSQL（app + postgres，两个容器），并重做中文检索层
+
+监控建议：后台仪表盘查看抓取耗时、消息量、数据库大小；当 tgsearch.db 超过约 2-3 GB 或搜索 P95 明显变慢时，再评估迁移方案。
+
+---
+
+## 常见问题（FAQ）
+
+**Q：添加频道后一直没消息 / 状态是“非公开”或“不存在”？**
+- 确认是公开频道且有 username；私有频道、群组、部分地区/年龄限制频道没有公开预览
+- 用浏览器无痕模式打开 https://t.me/s/频道名 验证是否能看到消息；看不到就无法索引
+- 频道名拼写错误或频道已被删除会显示“不存在”
+- 被 t.me 限流会显示“异常”，系统会自动指数退避，可在频道详情手动重试
+
+**Q：为什么中文必须搜两个字以上？**
+中文按 bigram 建索引以支持子串匹配，单字查询会走 LIKE 全表扫描。请尽量输入两个及以上汉字。
+
+**Q：Bot 没反应？**
+- 检查 BOT_TOKEN 是否正确、容器日志有没有 “Telegram bot failed”
+- 内联模式没结果：确认在 @BotFather 执行过 /setinline
+- 如果 Bot 在群组里收不到消息，那是隐私模式导致的，需要 /setprivacy 关闭（不建议）
+
+**Q：忘记管理员密码？**
+~~~bash
+docker exec -it tgsearch python scripts/reset_password.py --username admin --random
+~~~
+（如果是用 docker compose 从源码启动的，也可以用 docker compose exec tgsearch python scripts/reset_password.py --username admin --random）
+
+**Q：频道不断报错并自动停用？**
+连续多次失败会触发自动停用（默认 20 次），在频道管理里重新启用即可。常见原因是代理失效、t.me 临时限流或频道变为私有。也可在系统设置调大「连续错误自动停用阈值」。
+
+**Q：并发调高会怎样？**
+t.me 对匿名预览有频率限制。并发与间隔设置过于激进会导致 429/502，反而更慢。建议保持并发 1-2、间隔 1000ms 以上。
+
+**Q：数据规模能撑多大？**
+单机 SQLite + FTS5 在几十万到百万级消息量可以正常工作。更大规模建议：
+- 缩短消息保留天数（设置 → 索引与数据）
+- 限制频道数量与回填深度
+- 或自行把搜索层替换为 Meilisearch/Elasticsearch（搜索接口集中在 app/search.py）
+
+**Q：能抓群组/私聊/私密频道吗？**
+不能。本项目只索引 Telegram 主动公开的频道预览页，不涉及用户账号、不绕过任何访问控制。
+
+**Q：如何屏蔽垃圾广告或清理某个频道的数据？**
+- 想从源头拦截：在「过滤规则」新增关键词/正则规则，动作为 reject（丢弃）或 hide（隐藏），并点击「应用到已有数据」
+- 想清理历史数据：在「内容管理」按频道/关键词/日期筛选后批量隐藏或删除
+- 想停止某个频道：在「频道管理」暂停或删除该频道（删除频道会级联删除其消息）
+
+**Q：如何屏蔽某些搜索词，不让 Bot 用户搜索？**
+后台「系统设置 → 搜索与 Bot → 搜索词屏蔽」中每行填写一个词并保存，立即生效。支持普通关键词（包含即拦截）、re: 正则、exact: 精确整句匹配；Bot、内联模式和公开 API 会被拦截，Web 管理后台可继续搜索用于审核。注意它只拦截“搜索词”，不会删除已抓取内容；如果要过滤搜索结果或删除内容，请使用「结果过滤屏蔽词」或「过滤规则 / 内容管理」。
+
+**Q：部署脚本支持哪些操作？更新会不会丢数据？**
+支持安装、更新、卸载、查看状态/日志。更新前会用 Python sqlite3 在线备份数据库到 data/backups/pre-update-*.db，再拉取新镜像并重建容器；如果新版本健康检查失败会自动回滚到旧镜像。卸载时可以选择保留数据/配置，下次运行脚本可恢复安装。
+
+**Q：镜像必须自己编译吗？**
+不需要。推送代码或打 tag 后，GitHub Actions 会自动运行测试并构建多架构镜像推送到 GHCR；deploy.sh 直接 docker pull 现成镜像，服务器上不编译。前提是 Actions 已成功运行，且镜像包对服务器可见（Public 或 GHCR 登录）。
+
+**Q：为什么不用 PostgreSQL / 能单容器吗？**
+当前使用 SQLite（WAL + FTS5），项目是低频写入、读多写少，SQLite 在十万到百万级消息下足够且可以单容器部署。PostgreSQL 更适合多实例/高并发，但需要改 schema、SQL 和中文全文检索，并且合理部署至少需要 app + postgres 两个容器。详见「数据库与性能」章节。
+
+**Q：如何防止抓取被 Telegram 限流？**
+后台「系统设置 → 抓取与调度」可调整并发数、请求间隔、单轮页数、历史回填页数；「频道管理」可为单个频道设置抓取周期与优先级。建议并发 1-2、间隔 1000ms 以上，并使用代理。系统内置指数退避与连续失败自动停用。
+
+**Q：Docker 下 bind mount 的 ./data 提示权限错误？**
+容器以 uid 10001 运行：
+~~~bash
+mkdir -p ./data && sudo chown -R 10001:10001 ./data
+~~~
+
+**Q：可以多副本/多 worker 部署吗？**
+不可以。SQLite 写入、内存调度器、Bot 长轮询都要求单进程。需要横向扩展时请拆分服务并更换数据库。
+
+---
+
+## 合规与免责声明
+
+- 本项目通过 Telegram 官方公开网页预览获取公开频道内容，不需要也不支持登录 Telegram 用户账号
+- 请自行确认抓取和存储行为符合你所在地区的法律法规以及 Telegram 服务条款；不要用于侵犯隐私、绕过访问控制或传播违法内容
+- 频道内容版权归原作者所有；本工具仅提供索引与跳转，不存储媒体文件本体
+- 请合理设置抓取频率，避免对 Telegram 造成压力；因使用本项目产生的任何后果由使用者自行承担
+
+---
+
+## 目录结构
+
+~~~
+app/                  FastAPI 应用
+  crawler/            t.me 预览解析、HTTP 客户端、调度器
+  bot/                Telegram Bot（命令、内联、回调、提醒）
+  web/                管理后台（Jinja2 + CSS/JS）与 REST API
+  services/           维护任务（保留策略、日志清理、优化）
+  main.py             应用装配与生命周期
+  config.py          环境变量 + 运行时设置
+  db.py              SQLite schema / WAL / FTS5
+  search.py          分词、查询解析、搜索与摘要
+  repositories.py    数据访问层
+deploy.sh             交互式 Docker 部署脚本（安装/更新/卸载/版本检测）
+Dockerfile            镜像构建（GitHub Actions 使用）
+docker-compose.yml    从源码构建/本地开发
+.env.example          环境变量模板
+.github/workflows/docker.yml  GitHub Actions：测试 + 多架构镜像推送 GHCR
+tests/                pytest 单元与集成测试
+scripts/              重置密码、演示数据、预览/验证工具
+docs/                 界面截图与内部设计文档
+docker/               entrypoint
+~~~
+
+## 开发
+
+~~~bash
+pip install -r requirements-dev.txt
+pytest -q
+~~~
+
+- Python 3.12+
+- 测试完全离线，不会访问 Telegram
+- 后台 UI 无 CDN 依赖，可完全离线运行
+
+## License
+
+MIT（可按需修改）。使用前请阅读上方合规与免责声明。

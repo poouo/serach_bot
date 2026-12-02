@@ -1,0 +1,203 @@
+{% extends "base.html" %}
+{% from "macros.html" import icon, badge, status_badge, avatar, empty_state, media_chip, tag_chips, pagination %}
+{% set channel = channel|default({}, true) %}
+{% set messages = messages|default([], true) %}
+{% set crawl_logs = crawl_logs|default([], true) %}
+{% set total_messages = total_messages|default(channel.message_count|default(0)) %}
+{% set page = page|default(1, true) %}
+{% set pages = pages|default(1, true) %}
+{% set channel_id = channel.id|default(0) %}
+{% set page_params = {} %}
+
+{% block title %}{{ channel.title or channel.username or '频道详情' }}{% endblock %}
+{% block page_title %}{{ channel.title or channel.username or '频道详情' }}{% endblock %}
+{% block page_subtitle %}@{{ channel.username|default('') }} · {{ fmt_count(total_messages) }} 条已索引消息{% endblock %}
+
+{% block header_actions %}
+<button type="button" class="btn btn--primary btn--sm" data-action="channel-crawl" data-id="{{ channel_id }}">{{ icon('play', 15) }}抓取最新</button>
+<button type="button" class="btn btn--secondary btn--sm" data-action="channel-backfill" data-id="{{ channel_id }}">{{ icon('history', 15) }}补抓历史</button>
+<button type="button" class="btn btn--secondary btn--sm" data-action="channel-toggle" data-id="{{ channel_id }}" data-enabled="{{ 1 if channel.enabled else 0 }}">{% if channel.enabled %}{{ icon('pause', 15) }}暂停{% else %}{{ icon('play', 15) }}启用{% endif %}</button>
+<button type="button" class="btn btn--ghost btn--sm" data-action="channel-reseed" data-id="{{ channel_id }}">{{ icon('refresh', 15) }}重新初始化</button>
+{% endblock %}
+
+{% block content %}
+<div class="stack">
+  <section class="card">
+    <div class="card__body">
+      <div class="channel-head">
+        {{ avatar(channel.title or channel.username, channel.avatar_url|default(''), 64, 'avatar--square') }}
+        <div class="channel-head__main">
+          <div class="row">
+            <h2 class="channel-head__title">{{ channel.title or channel.username or '未命名频道' }}</h2>
+            {{ status_badge(channel.status, channel.status_label|default('')) }}
+            {% if channel.enabled %}{{ badge('已启用', 'success') }}{% else %}{{ badge('已停用', 'muted') }}{% endif %}
+            {% if channel.backfill_done %}{{ badge('历史已回填', 'primary') }}{% endif %}
+          </div>
+          <p class="channel-head__meta">
+            <a class="text-mono" href="https://t.me/{{ channel.username|default('') }}" target="_blank" rel="noopener">@{{ channel.username|default('') }} {{ icon('external-link', 12) }}</a>
+            <span class="sep">·</span>
+            <span>{{ fmt_count(channel.subscribers|default(0)) if channel.subscribers else '订阅数未知' }} 订阅</span>
+            <span class="sep">·</span>
+            <span>{{ fmt_count(channel.message_count|default(total_messages)) }} 条消息</span>
+            <span class="sep">·</span>
+            <span>来源 {{ channel.source|default('manual') }}</span>
+            <span class="sep">·</span>
+            <span>创建于 {{ fmt_dt(channel.created_at|default(now_ts)) }}</span>
+          </p>
+          {% if channel.description %}<p class="channel-head__desc">{{ channel.description }}</p>{% endif %}
+          {% if channel.tags %}<div class="chip-list mt-1">{{ tag_chips(channel.tags, '/channels') }}</div>{% endif %}
+        </div>
+        <div class="channel-head__aside">
+          <a class="btn btn--secondary btn--sm" href="/channels">{{ icon('arrow-left', 14) }}返回列表</a>
+          <a class="btn btn--ghost btn--sm" href="https://t.me/{{ channel.username|default('') }}" target="_blank" rel="noopener">{{ icon('send', 14) }}在 Telegram 打开</a>
+        </div>
+      </div>
+      {% if channel.last_error %}
+      <div class="alert form-note--danger mt-2">{{ icon('alert', 16) }}<span>最近一次抓取错误：{{ channel.last_error }}</span></div>
+      {% endif %}
+    </div>
+  </section>
+
+  <div class="grid grid--2">
+    <section class="card">
+      <div class="card__header card__header--bordered">
+        <div class="card__titles">
+          <p class="card__title">{{ icon('info', 16) }}抓取信息</p>
+          <p class="card__desc">调度、成功与失败统计</p>
+        </div>
+      </div>
+      <div class="card__body">
+        <dl class="info-grid">
+          <div class="info-item"><dt>最近抓取</dt><dd>{% if channel.last_crawl_at %}{{ fmt_dt(channel.last_crawl_at, true) }}{% else %}从未抓取{% endif %}</dd></div>
+          <div class="info-item"><dt>下次抓取</dt><dd>{% if channel.next_crawl_at %}{{ fmt_dt(channel.next_crawl_at, true) }}{% else %}等待调度{% endif %}</dd></div>
+          <div class="info-item"><dt>最近耗时</dt><dd>{{ fmt_ms(channel.last_duration_ms|default(0)) }}</dd></div>
+          <div class="info-item"><dt>成功 / 失败</dt><dd>{{ fmt_count(channel.success_count|default(0)) }} / <span class="{% if channel.error_count|default(0) > 0 %}text-danger{% endif %}">{{ fmt_count(channel.error_count|default(0)) }}</span></dd></div>
+          <div class="info-item"><dt>优先级</dt><dd>P{{ channel.priority|default(50) }}</dd></div>
+          <div class="info-item"><dt>抓取间隔</dt><dd>{% if channel.interval_seconds %}{{ channel.interval_seconds }} 秒{% else %}使用全局默认{% endif %}</dd></div>
+          <div class="info-item"><dt>最新消息 ID</dt><dd class="text-mono">{{ channel.newest_msg_id|default('—') }}</dd></div>
+          <div class="info-item"><dt>最旧消息 ID</dt><dd class="text-mono">{{ channel.oldest_msg_id|default('—') }}</dd></div>
+        </dl>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card__header card__header--bordered">
+        <div class="card__titles">
+          <p class="card__title">{{ icon('edit', 16) }}编辑频道设置</p>
+          <p class="card__desc">修改标签、抓取优先级与独立抓取间隔</p>
+        </div>
+      </div>
+      <div class="card__body">
+        <form class="js-api-form" data-endpoint="/api/admin/channels/{{ channel_id }}/update" data-method="POST" data-success="频道设置已保存" data-reload="true">
+          <div class="stack stack--sm">
+            <div class="field">
+              <label class="field__label" for="channel-tags">标签</label>
+              <input class="input" id="channel-tags" name="tags" type="text" value="{{ channel.tags|default('') }}" placeholder="新闻,科技（逗号分隔）">
+              <p class="field__hint">标签会显示在列表中，并可用于筛选。</p>
+            </div>
+            <div class="form-grid form-grid--2">
+              <div class="field">
+                <label class="field__label" for="channel-priority">优先级（0-100）</label>
+                <input class="input" id="channel-priority" name="priority" type="number" min="0" max="100" value="{{ channel.priority|default(50) }}">
+              </div>
+              <div class="field">
+                <label class="field__label" for="channel-interval">抓取间隔（秒）</label>
+                <input class="input" id="channel-interval" name="interval_seconds" type="number" min="60" max="86400" placeholder="使用全局默认" value="{{ channel.interval_seconds or '' }}">
+                <p class="field__hint">留空或 0 表示使用全局默认间隔。</p>
+              </div>
+            </div>
+            <div class="form-actions">
+              <button type="submit" class="btn btn--primary btn--sm">{{ icon('check', 15) }}保存设置</button>
+            </div>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
+
+  <div class="grid grid--2">
+    <section class="card">
+      <div class="card__header card__header--bordered">
+        <div class="card__titles">
+          <p class="card__title">{{ icon('message', 16) }}最近消息</p>
+          <p class="card__desc">共 {{ fmt_count(total_messages) }} 条消息 · 第 {{ page }} / {{ pages }} 页</p>
+        </div>
+        <div class="card__actions"><a class="btn btn--ghost btn--xs" href="/search?channel={{ channel.username|urlencode }}">搜索该频道 {{ icon('arrow-right', 13) }}</a></div>
+      </div>
+      {% if messages %}
+      <div class="feed">
+        {% for message in messages %}
+        <article class="feed__item" data-result-id="{{ message.id }}">
+          <div class="feed__main">
+            <div class="feed__head">
+              <a class="feed__channel" href="https://t.me/{{ channel.username|default('') }}/{{ message.msg_id }}" target="_blank" rel="noopener">#{{ message.msg_id }}</a>
+              <span class="feed__time">{{ fmt_dt(message.posted_at) }}</span>
+              {{ media_chip(message.media_type) }}
+              {% if message.views %}<span class="feed__time">{{ icon('eye', 12) }} {{ fmt_count(message.views) }}</span>{% endif %}
+            </div>
+            <p class="feed__text">{{ message.text|default('（无文字内容）') }}</p>
+            <div class="feed__meta">
+              <a href="{{ message.url|default('https://t.me/' ~ (channel.username|default('')) ~ '/' ~ message.msg_id) }}" target="_blank" rel="noopener">{{ icon('external-link', 12) }}打开原消息</a>
+              <button type="button" class="btn btn--ghost btn--xs" data-action="message-delete" data-id="{{ message.id }}">{{ icon('trash', 12) }}删除索引</button>
+            </div>
+          </div>
+        </article>
+        {% endfor %}
+      </div>
+      {{ pagination(page, pages, '/channels/' ~ channel_id, page_params, total_messages) }}
+      {% else %}
+      {{ empty_state('message', '还没有抓取到消息', '点击右上角「抓取最新」或「补抓历史」开始索引该频道内容。') }}
+      {% endif %}
+    </section>
+
+    <section class="card">
+      <div class="card__header card__header--bordered">
+        <div class="card__titles">
+          <p class="card__title">{{ icon('history', 16) }}抓取历史</p>
+          <p class="card__desc">最近 20 次该频道的抓取记录</p>
+        </div>
+      </div>
+      {% if crawl_logs %}
+      <div class="table-wrap">
+        <table class="table table--compact">
+          <thead><tr><th>开始时间</th><th>状态</th><th class="cell-num">页数</th><th class="cell-num">新增</th><th class="cell-num">更新</th><th class="cell-num">耗时</th></tr></thead>
+          <tbody>
+            {% for log in crawl_logs %}
+            <tr>
+              <td class="cell-nowrap">{{ fmt_dt(log.started_at) }}</td>
+              <td>{% if log.error %}{{ status_badge(log.status, log.status_label|default('')) }}<div class="error-text">{{ log.error }}</div>{% else %}{{ status_badge(log.status, log.status_label|default('')) }}{% endif %}</td>
+              <td class="cell-num">{{ log.pages|default(0) }}</td>
+              <td class="cell-num">{{ fmt_count(log.messages_new|default(0)) }}</td>
+              <td class="cell-num">{{ fmt_count(log.messages_updated|default(0)) }}</td>
+              <td class="cell-num">{{ fmt_ms(log.duration_ms|default(0)) }}</td>
+            </tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      {% else %}
+      <div class="empty-state">
+        <span class="empty-state__icon">{{ icon('history', 24) }}</span>
+        <p class="empty-state__title">还没有抓取记录</p>
+        <p class="empty-state__desc">触发抓取后，这里会显示每次任务的状态与耗时。</p>
+      </div>
+      {% endif %}
+    </section>
+  </div>
+
+  <section class="card card--danger">
+    <div class="card__header card__header--bordered">
+      <div class="card__titles">
+        <p class="card__title">{{ icon('alert', 16) }}危险操作</p>
+        <p class="card__desc">删除频道会同时移除该频道下所有已索引消息，且不可恢复。</p>
+      </div>
+    </div>
+    <div class="card__body">
+      <div class="row row--between">
+        <p class="text-sm text-muted">如需重新开始，建议先「重新初始化」而不是删除频道。</p>
+        <a class="btn btn--danger btn--sm" href="#" data-action="channel-delete" data-id="{{ channel_id }}" data-name="{{ channel.username|default('') }}">{{ icon('trash', 15) }}删除该频道</a>
+      </div>
+    </div>
+  </section>
+</div>
+{% endblock %}

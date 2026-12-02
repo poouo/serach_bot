@@ -1,0 +1,23 @@
+services:
+  tgsearch:
+    build: .
+    image: tgsearch:latest
+    container_name: tgsearch
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "8080:8080"
+    volumes:
+      # Named volume keeps permissions simple. To use a host directory instead:
+      #   mkdir -p ./data && sudo chown -R 10001:10001 ./data
+      # and replace the line below with: ./data:/data
+      - tgsearch-data:/data
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  tgsearch-data:

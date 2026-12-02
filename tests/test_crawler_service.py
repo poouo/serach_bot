@@ -1,0 +1,167 @@
+"""Crawler orchestration tests using a fake HTTP client and real parser fixtures."""
+
+from __future__ import annotations
+
+import time
+from pathlib import Path
+
+import pytest
+
+from app.config import Settings
+from app.crawler.models import FetchPage
+from app.crawler.service import CrawlService
+from app.repositories import Repo
+from app.search import SearchService
+
+FIXTURES = Path(__file__).resolve().parent / "fixtures"
+
+
+class FakeClient:
+    """Returns a canned fixture page and records requests."""
+
+    def __init__(self, html: str) -> None:
+        self.html = html
+        self.calls: list[tuple[str, int | None]] = []
+        self.closed = False
+
+    async def fetch_channel_page(self, username: str, before: int | None = None) -> FetchPage:
+        self.calls.append((username, before))
+        return FetchPage(status=200, url="https://t.me/s/" + username, html=self.html)
+
+    async def aclose(self) -> None:
+        self.closed = True
+
+
+class ErrorClient(FakeClient):
+    def __init__(self, error: str) -> None:
+        super().__init__("")
+        self.error = error
+
+    async def fetch_channel_page(self, username: str, before: int | None = None) -> FetchPage:
+        self.calls.append((username, before))
+        return FetchPage(status=429 if self.error == "rate_limited" else 500, error=self.error)
+
+
+@pytest.fixture()
+def settings(tmp_path):
+    return Settings(
+        app_name="TG Search Test",
+        data_dir=tmp_path,
+        secret_key="test",
+        bot_enabled=False,
+        crawl_enabled=False,
+        crawl_delay_ms=0,
+        display_tz="Asia/Shanghai",
+    )
+
+
+@pytest.fixture()
+def repo(db):
+    return Repo(db)
+
+
+def _service(db, repo, runtime, settings, client, alerts=None) -> CrawlService:
+    async def alert_callback(channel, messages):
+        if alerts is not None:
+            alerts.append((channel["username"], len(messages)))
+
+    return CrawlService(
+        settings=settings,
+        db=db,
+        repo=repo,
+        runtime=runtime,
+        client=client,
+        alert_callback=alert_callback,
+    )
+
+
+@pytest.mark.asyncio
+async def test_initial_crawl_persists_messages(db, repo, runtime, settings):
+    runtime.update({"crawl_delay_ms": "0", "crawl_backfill_pages": "1", "crawl_pages_per_run": "1"})
+    channel, _ = repo.channels.add("telegram", next_crawl_at=0)
+    alerts: list = []
+    client = FakeClient((FIXTURES / "channel_telegram.html").read_text(encoding="utf-8"))
+    service = _service(db, repo, runtime, settings, client, alerts)
+    outcome = await service.crawl_channel(channel["id"], mode="initial")
+    assert outcome.status == "ok"
+    assert outcome.messages_new == 20
+    assert outcome.pages == 1
+    assert repo.messages.count(channel["id"]) == 20
+    updated = repo.channels.get(channel["id"])
+    assert updated["status"] == "ok"
+    assert updated["message_count"] == 20
+    assert updated["title"] == "Telegram News"
+    assert updated["subscribers"] == 9020000
+    assert alerts and alerts[0][1] == 20
+    # Search the freshly indexed content.
+    search = SearchService(db, runtime, display_tz="Asia/Shanghai")
+    assert search.search("Telegram", per_page=5)["total"] >= 1
+
+
+@pytest.mark.asyncio
+async def test_incremental_crawl_stops_on_known_messages(db, repo, runtime, settings):
+    runtime.update(
+        {
+            "crawl_delay_ms": "0",
+            "crawl_backfill_pages": "1",
+            "crawl_pages_per_run": "5",
+            "crawl_history_pages_per_run": "0",
+        }
+    )
+    channel, _ = repo.channels.add("telegram", next_crawl_at=0)
+    client = FakeClient((FIXTURES / "channel_telegram.html").read_text(encoding="utf-8"))
+    service = _service(db, repo, runtime, settings, client)
+    await service.crawl_channel(channel["id"], mode="initial")
+    second = await service.crawl_channel(channel["id"], mode="auto")
+    assert second.status == "ok"
+    assert second.messages_new == 0
+    assert second.pages == 1
+    assert len(client.calls) == 2
+
+
+@pytest.mark.asyncio
+async def test_private_channel_gets_disabled(db, repo, runtime, settings):
+    runtime.update({"crawl_delay_ms": "0"})
+    channel, _ = repo.channels.add("secret_channel", next_crawl_at=0)
+    client = FakeClient((FIXTURES / "channel_notfound.html").read_text(encoding="utf-8"))
+    service = _service(db, repo, runtime, settings, client)
+    outcome = await service.crawl_channel(channel["id"], mode="auto")
+    assert outcome.status == "notfound"
+    updated = repo.channels.get(channel["id"])
+    assert updated["enabled"] == 0
+    assert updated["status"] == "notfound"
+
+
+@pytest.mark.asyncio
+async def test_rate_limit_sets_backoff(db, repo, runtime, settings):
+    runtime.update({"crawl_delay_ms": "0"})
+    channel, _ = repo.channels.add("rate_limited_channel", next_crawl_at=0)
+    client = ErrorClient("rate_limited")
+    service = _service(db, repo, runtime, settings, client)
+    outcome = await service.crawl_channel(channel["id"], mode="auto")
+    assert outcome.status == "error"
+    updated = repo.channels.get(channel["id"])
+    assert updated["error_count"] == 1
+    assert updated["next_crawl_at"] is not None
+    assert updated["next_crawl_at"] > int(time.time())
+    logs = repo.crawl_logs.recent(limit=1)
+    assert logs[0]["status"] == "error"
+
+
+@pytest.mark.asyncio
+async def test_scheduler_dispatches_due_channels(db, repo, runtime, settings):
+    runtime.update({"crawl_delay_ms": "0", "crawl_concurrency": "1", "crawl_backfill_pages": "1"})
+    channel, _ = repo.channels.add("telegram", next_crawl_at=0)
+    client = FakeClient((FIXTURES / "channel_telegram.html").read_text(encoding="utf-8"))
+    service = _service(db, repo, runtime, settings, client)
+    await service.start()
+    try:
+        deadline = time.time() + 10
+        while time.time() < deadline:
+            if repo.messages.count(channel["id"]) >= 20:
+                break
+            await __import__("asyncio").sleep(0.2)
+        assert repo.messages.count(channel["id"]) == 20
+    finally:
+        await service.stop()
+    assert client.closed is True

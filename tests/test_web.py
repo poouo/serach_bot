@@ -1,0 +1,219 @@
+"""HTTP smoke tests for admin pages and APIs."""
+
+from __future__ import annotations
+
+import re
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.config import Settings
+
+
+def _make_settings(tmp_path) -> Settings:
+    return Settings(
+        app_name="TG Search Test",
+        data_dir=tmp_path / "data",
+        secret_key="test-secret-key",
+        admin_username="admin",
+        admin_password="test-password-123",
+        bot_enabled=False,
+        bot_token="",
+        crawl_enabled=False,
+    )
+
+
+def _csrf_from(html_text: str) -> str:
+    match = re.search(r'name="csrf-token" content="([^"]+)"', html_text)
+    if match:
+        return match.group(1)
+    match = re.search(r'name="csrf_token" value="([^"]+)"', html_text)
+    assert match, "csrf token not found"
+    return match.group(1)
+
+
+@pytest.fixture()
+def client(tmp_path):
+    from app.main import create_app
+
+    settings = _make_settings(tmp_path)
+    app = create_app(settings)
+    with TestClient(app) as test_client:
+        yield test_client
+
+
+def test_login_required_and_login(client):
+    response = client.get("/", follow_redirects=False)
+    assert response.status_code in (303, 307, 302)
+    assert response.headers["location"].startswith("/login")
+
+    login_page = client.get("/login")
+    assert login_page.status_code == 200
+    csrf = _csrf_from(login_page.text)
+    response = client.post(
+        "/login",
+        data={"username": "admin", "password": "test-password-123", "csrf_token": csrf, "next": "/"},
+        follow_redirects=False,
+    )
+    assert response.status_code == 303
+    dashboard = client.get("/")
+    assert dashboard.status_code == 200
+    assert "仪表盘" in dashboard.text
+
+
+def test_admin_api_add_channel_and_search(client):
+    client.get("/login")
+    login_page = client.get("/login")
+    csrf = _csrf_from(login_page.text)
+    client.post(
+        "/login",
+        data={"username": "admin", "password": "test-password-123", "csrf_token": csrf, "next": "/"},
+        follow_redirects=True,
+    )
+    dashboard = client.get("/")
+    csrf = _csrf_from(dashboard.text)
+    headers = {"X-CSRF-Token": csrf}
+    added = client.post(
+        "/api/admin/channels",
+        json={"usernames": "demo_channel", "crawl_now": False, "tags": "test"},
+        headers=headers,
+    )
+    assert added.status_code == 200, added.text
+    assert added.json()["added"] == ["demo_channel"]
+
+    # Insert a message directly through the app context and search it.
+    ctx = client.app.state.ctx
+    channel = ctx.repo.channels.get_by_username("demo_channel")
+    item = ctx.repo.messages.prepare(
+        msg_id=1,
+        posted_at=1796000000,
+        text="测试消息：人工智能与机器学习",
+        html="<b>测试消息：人工智能与机器学习</b>",
+    )
+    ctx.repo.messages.upsert_many(channel["id"], [item])
+
+    search_page = client.get("/search", params={"q": "人工智能"})
+    assert search_page.status_code == 200
+    assert "人工智能" in search_page.text
+
+    token_response = client.post("/api/admin/tokens", json={"name": "test-token"}, headers=headers)
+    assert token_response.status_code == 200
+    token = token_response.json()["token"]
+    public = client.get("/api/v1/search", params={"q": "人工智能", "token": token})
+    assert public.status_code == 200, public.text
+    payload = public.json()
+    assert payload["total"] == 1
+    assert payload["items"][0]["channel"]["username"] == "demo_channel"
+
+    # Drop the session cookie: the admin API must reject anonymous callers.
+    client.cookies.clear()
+    unauthenticated = client.get("/api/admin/dashboard")
+    assert unauthenticated.status_code == 401
+
+
+
+def _login(client) -> str:
+    login_page = client.get("/login")
+    csrf = _csrf_from(login_page.text)
+    client.post(
+        "/login",
+        data={"username": "admin", "password": "test-password-123", "csrf_token": csrf, "next": "/"},
+        follow_redirects=True,
+    )
+    dashboard = client.get("/")
+    return _csrf_from(dashboard.text)
+
+
+def test_content_management_pages_and_rules(client):
+    csrf = _login(client)
+    headers = {"X-CSRF-Token": csrf}
+    ctx = client.app.state.ctx
+    channel, _ = ctx.repo.channels.add("content_demo", title="内容测试", next_crawl_at=0)
+    items = []
+    for index, text in enumerate(
+        [
+            "人工智能测试消息",
+            "广告：加微信领取课程",
+            "普通新闻消息",
+        ]
+    ):
+        items.append(
+            ctx.repo.messages.prepare(
+                msg_id=index + 1,
+                posted_at=1796000000 + index,
+                text=text,
+                html="<b>" + text + "</b>",
+            )
+        )
+    ctx.repo.messages.upsert_many(channel["id"], items)
+
+    page = client.get("/content")
+    assert page.status_code == 200
+    assert "内容管理" in page.text
+    assert "人工智能测试消息" in page.text
+    filters_page = client.get("/filters")
+    assert filters_page.status_code == 200
+    assert "过滤规则" in filters_page.text
+
+    # Hide messages matching the current filters (frontend sends "all" values).
+    hidden = client.post(
+        "/api/admin/messages/purge",
+        json={"q": "", "channel": "", "media": "all", "hidden": "all", "date_from": "", "date_to": "", "action": "hide", "confirm": True},
+        headers=headers,
+    )
+    assert hidden.status_code == 200, hidden.text
+    assert hidden.json()["affected"] == 3
+    assert client.get("/api/v1/search", params={"q": "人工智能"}).status_code == 401
+
+    # Create a reject rule and apply it retroactively.
+    rule = client.post(
+        "/api/admin/content/rules",
+        json={"name": "广告", "pattern": "广告", "match_type": "keyword", "action": "reject"},
+        headers=headers,
+    )
+    assert rule.status_code == 200, rule.text
+    applied = client.post("/api/admin/maintenance", json={"action": "apply_content_rules"}, headers=headers)
+    assert applied.status_code == 200, applied.text
+    assert applied.json()["deleted"] == 1
+
+    # CSRF is required for mutations.
+    rejected = client.post("/api/admin/content/rules", json={"pattern": "x"})
+    assert rejected.status_code == 403
+
+
+
+def test_blocked_search_terms_for_public_api(client):
+    csrf = _login(client)
+    headers = {"X-CSRF-Token": csrf}
+    saved = client.post(
+        "/api/admin/settings",
+        json={"values": {"blocked_search_terms": "广告\nre:加\\s*微信"}},
+        headers=headers,
+    )
+    assert saved.status_code == 200, saved.text
+
+    token_response = client.post("/api/admin/tokens", json={"name": "blocked-test"}, headers=headers)
+    assert token_response.status_code == 200
+    token = token_response.json()["token"]
+
+    blocked = client.get("/api/v1/search", params={"q": "广告", "token": token})
+    assert blocked.status_code == 403
+    assert "屏蔽" in blocked.json()["detail"]
+
+    allowed = client.get("/api/v1/search", params={"q": "正常内容", "token": token})
+    assert allowed.status_code == 200
+
+    # The admin console bypasses query blocking and still renders settings.
+    page = client.get("/search", params={"q": "广告"})
+    assert page.status_code == 200
+    settings = client.get("/settings")
+    assert settings.status_code == 200
+    assert "搜索词屏蔽" in settings.text
+
+
+def test_healthz(client):
+    response = client.get("/healthz")
+    assert response.status_code == 200
+    data = response.json()
+    assert data["status"] == "ok"
+    assert "database" in data
