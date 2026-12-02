@@ -8,7 +8,10 @@
 
 - 仓库：https://github.com/poouo/serach_bot
 - 镜像：ghcr.io/poouo/serach_bot
-- 部署：git clone 后运行 sudo bash deploy.sh（交互式菜单，拉取现成镜像，本机无需编译）
+- 部署（一行命令，不需要 clone）：
+  ~~~
+  curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/main/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
+  ~~~
 
 ---
 
@@ -109,7 +112,21 @@ ghcr.io/poouo/serach_bot:latest
 
 - 如果 GHCR 包是私有的，脚本会在拉取失败时提示登录 ghcr.io；也可以到 GitHub 包设置里把镜像设为 Public
 
-### 2. 运行
+### 2. 一行命令运行（推荐，不需要 clone）
+
+~~~bash
+curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/main/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
+~~~
+
+如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.2.0`：
+
+~~~bash
+curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.2.0/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
+~~~
+
+> 不要使用 `curl ... | sudo bash`：安装脚本有交互菜单，管道方式会读不到终端输入。请先下载到 /tmp 再执行，或者 clone 后运行。
+
+也可以在仓库目录运行：
 
 ~~~bash
 git clone https://github.com/poouo/serach_bot.git
@@ -117,7 +134,7 @@ cd serach_bot
 sudo bash deploy.sh
 ~~~
 
-菜单会显示安装状态、应用/数据库容器状态、当前版本、镜像标签、访问端口、数据库端口、安装目录和数据目录；未安装时直接选择「安装」即可。
+菜单会显示安装状态、应用/数据库容器状态、当前版本、镜像标签、访问端口、数据库端口、安装目录和数据目录；未安装时直接选择「安装」即可。安装过程不需要服务器上存在本项目源码。
 
 - **安装**：交互式选择安装/数据目录、应用端口、PostgreSQL 宿主机端口、管理员账号/密码、Bot Token、时区、抓取频率和镜像标签；自动创建 Docker 网络、PostgreSQL 数据卷、写 .env（权限 600），先启动并等待 PostgreSQL 就绪，再启动应用并等待健康检查
 - **更新应用**：显示当前版本；先用 pg_dump 在线备份数据库到 data/backups/pre-update-*.sql，再拉取新应用镜像并重建应用容器；新版本健康检查失败会自动回滚旧应用镜像
