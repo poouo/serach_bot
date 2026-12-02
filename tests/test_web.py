@@ -44,6 +44,13 @@ def client(tmp_path, db):
         yield test_client
 
 
+def test_login_page_does_not_expose_bootstrap_hints(client):
+    html = client.get("/login").text
+    assert "initial_admin_password" not in html
+    assert "首次启动" not in html
+    assert "随机密码" not in html
+
+
 def test_login_required_and_login(client):
     response = client.get("/", follow_redirects=False)
     assert response.status_code in (303, 307, 302)
@@ -124,6 +131,60 @@ def _login(client) -> str:
     )
     dashboard = client.get("/")
     return _csrf_from(dashboard.text)
+
+
+def test_bot_config_can_be_saved_from_admin_panel(client):
+    csrf = _login(client)
+    headers = {"X-CSRF-Token": csrf}
+    ctx = client.app.state.ctx
+
+    class FakeBot:
+        def __init__(self):
+            self.reloads = 0
+
+        async def reload(self):
+            self.reloads += 1
+            return self.status()
+
+        def status(self):
+            return {
+                "configured": bool(ctx.runtime.get("bot_token")),
+                "enabled": ctx.runtime.get_bool("bot_enabled", True),
+                "running": bool(ctx.runtime.get("bot_token")),
+                "username": ctx.runtime.get("bot_username", ""),
+                "mode": "polling",
+                "last_error": "",
+            }
+
+    fake = FakeBot()
+    ctx.bot = fake
+    token = "123456789:AAHdqTcvCH1vGWJxfSeofSAs0K5PALDsaw"
+    response = client.post(
+        "/api/admin/bot",
+        json={"token": token, "username": "my_search_bot", "enabled": True},
+        headers=headers,
+    )
+    assert response.status_code == 200, response.text
+    assert fake.reloads == 1
+    assert ctx.runtime.get("bot_token") == token
+    assert ctx.runtime.get("bot_username") == "my_search_bot"
+    assert ctx.runtime.get_bool("bot_enabled") is True
+    assert token not in response.text
+
+    settings_page = client.get("/settings")
+    assert settings_page.status_code == 200
+    assert "Bot 配置" in settings_page.text
+    assert token not in settings_page.text
+
+    cleared = client.post(
+        "/api/admin/bot",
+        json={"clear_token": True, "enabled": False},
+        headers=headers,
+    )
+    assert cleared.status_code == 200, cleared.text
+    assert ctx.runtime.get("bot_token") == ""
+    assert ctx.runtime.get_bool("bot_enabled") is False
+    assert fake.reloads == 2
 
 
 def test_content_management_pages_and_rules(client):

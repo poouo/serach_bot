@@ -44,7 +44,7 @@
 - 过滤规则：关键词或正则规则，抓取时直接丢弃（reject）或仅隐藏不参与搜索（hide），支持对已有数据一键回溯应用
 - 搜索词屏蔽：管理员配置敏感搜索词，Bot/内联/公开 API 命中后直接拒绝；支持普通关键词、正则和精确匹配
 - 频道发现、Bot 用户管理、抓取/搜索/审计日志
-- 运行时参数在线修改（无需重启）、API Token 管理、数据库快照下载、JSONL 导出、频道导入、索引维护
+- 运行时参数在线修改（无需重启）、Telegram Bot Token/用户名/启停在后台配置并自动重载、API Token 管理、数据库快照下载、JSONL 导出、频道导入、索引维护
 - 密码登录 + 登录限流 + CSRF + 审计日志，浅色/深色主题、移动端适配
 
 ---
@@ -118,10 +118,10 @@ ghcr.io/poouo/serach_bot:latest
 curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/main/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
-如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.2.1`：
+如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.3.0`：
 
 ~~~bash
-curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.2.1/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
+curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.3.0/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
 > 不要使用 `curl ... | sudo bash`：安装脚本有交互菜单，管道方式会读不到终端输入。请先下载到 /tmp 再执行，或者 clone 后运行。
@@ -136,7 +136,7 @@ sudo bash deploy.sh
 
 菜单会显示安装状态、应用/数据库容器状态、当前版本、镜像标签、访问端口、数据库端口、安装目录和数据目录；未安装时直接选择「安装」即可。安装过程不需要服务器上存在本项目源码。
 
-- **安装**：只需要填写安装目录、应用端口、PostgreSQL 宿主机端口和可选的 Bot Token；管理员默认 admin/123456789，抓取频率/并发/回填/保留策略/屏蔽词等安装后到后台「系统设置」修改；时区/Bot 用户名/反向代理可编辑安装目录下的 .env
+- **安装**：只需要填写安装目录、应用端口、PostgreSQL 宿主机端口；管理员默认 admin/123456789，Bot Token、抓取频率/并发/回填/保留策略/屏蔽词等全部登录后台「系统设置」配置；时区/反向代理可编辑安装目录下的 .env
 - **更新应用**：显示当前版本；先用 pg_dump 在线备份数据库到 data/backups/pre-update-*.sql，再拉取新应用镜像并重建应用容器；新版本健康检查失败会自动回滚旧应用镜像
 - **卸载**：可选择仅删除应用容器、删除应用+数据库容器及镜像、或彻底删除容器/镜像/数据库卷/应用数据/配置；卸载时保留的数据可以在下次运行脚本时「恢复安装」
 - **状态 / 日志**：版本、应用与数据库健康状态、端口、数据占用与两个容器的最近日志
@@ -171,8 +171,8 @@ https://t.me/techcrunch
 ### 5. 配置 Telegram Bot（可选）
 
 1. Telegram 找 @BotFather，发送 /newbot 创建 Bot，拿到 Token
-2. 编辑安装目录下的 .env，填入 BOT_TOKEN=123456:ABC... 和 BOT_USERNAME=your_bot_name（不带 @）
-3. 执行 docker restart tgsearch（或在脚本菜单里查看状态；不需要重建容器）
+2. 登录后台「系统设置 → Telegram Bot」，粘贴 Token、填写 Bot 用户名（可不填）并打开「启用 Bot」
+3. 点击「保存并应用」：后台会把配置保存到 PostgreSQL 并自动重启 Bot，不需要重建容器或重启服务
 4. 在 @BotFather 里给 Bot 开启内联模式：/setinline，随便填一个占位提示
 5. 建议设置命令列表：/setcommands，粘贴：
 
@@ -213,7 +213,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
 
 ## 版本、镜像与更新
 
-- 当前版本：应用 1.2.1，部署脚本 2.2.0
+- 当前版本：应用 1.3.0，部署脚本 2.3.0
 - GitHub Actions 工作流：.github/workflows/docker.yml
 - 构建平台：linux/amd64 与 linux/arm64（Docker Buildx + QEMU）
 - 镜像标签规则：
@@ -227,7 +227,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
   3. git push origin main --tags
   4. Actions 自动构建并推送镜像；服务器上执行 sudo bash deploy.sh 选择「更新」，按提示输入目标标签即可
 - 镜像地址：ghcr.io/poouo/serach_bot
-- 当前正式版本标签：1.2.1；部署/更新时可在脚本中输入 1.2.1 固定版本，默认使用 latest 跟随最新构建
+- 当前正式版本标签：1.3.0；部署/更新时可在脚本中输入 1.3.0 固定版本，默认使用 latest 跟随最新构建
 - 如果镜像包默认是私有的：到 GitHub 个人/组织 Packages 页面把包设为 Public，或在服务器上 docker login ghcr.io（脚本会在拉取失败时提示）
 
 ## GitHub Actions 自动构建镜像
@@ -308,9 +308,9 @@ pytest -q
 | ADMIN_USERNAME | admin | 管理员用户名 |
 | ADMIN_PASSWORD | 123456789 | 首次初始化管理员密码；后台修改后以数据库为准，不再被环境变量覆盖 |
 | SECRET_KEY | 自动生成 | Session 签名密钥，持久化在 data/.secret_key |
-| BOT_TOKEN | 空 | Telegram Bot Token，留空则关闭 Bot |
-| BOT_USERNAME | 空 | Bot 用户名（不带 @） |
-| BOT_ENABLED | 1 | 是否启用 Bot |
+| BOT_TOKEN | 空 | 仅首次启动默认值；推荐留空，在后台「系统设置 → Telegram Bot」配置，保存到数据库并优先生效 |
+| BOT_USERNAME | 空 | 仅首次启动默认值；后台可配置，用于页面展示 |
+| BOT_ENABLED | 1 | 仅首次启动默认值；后台可开关 |
 | BOT_WEBHOOK_URL | 空 | 可选，Webhook 公网地址；默认长轮询 |
 | CRAWL_ENABLED | 1 | 抓取调度总开关（后台可临时关闭） |
 | CRAWL_CONCURRENCY | 2 | 并发抓取频道数 |
@@ -513,7 +513,7 @@ server {
 
 ## 数据、备份与迁移
 
-- PostgreSQL 数据保存在 Docker 卷 tgsearch-pgdata；应用数据保存在数据目录 /data（backups/、logs/、.secret_key、initial_admin_password.txt）
+- PostgreSQL 数据保存在 Docker 卷 tgsearch-pgdata；应用数据保存在数据目录 /data（backups/、logs/、.secret_key）
 - 备份方式：
   - deploy.sh 更新应用前自动执行 pg_dump，输出到 data/backups/pre-update-*.sql
   - 后台「备份与导出」可一键执行 pg_dump 并下载 SQL 备份
@@ -577,7 +577,7 @@ server {
 中文按 bigram 建索引以支持子串匹配，单字查询会走 LIKE 全表扫描。请尽量输入两个及以上汉字。
 
 **Q：Bot 没反应？**
-- 检查 BOT_TOKEN 是否正确、容器日志有没有 “Telegram bot failed”
+- 检查后台「系统设置 → Telegram Bot」是否已配置 Token 并启用；查看页面显示的错误信息和容器日志
 - 内联模式没结果：确认在 @BotFather 执行过 /setinline
 - 如果 Bot 在群组里收不到消息，那是隐私模式导致的，需要 /setprivacy 关闭（不建议）
 

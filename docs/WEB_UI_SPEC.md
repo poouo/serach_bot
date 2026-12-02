@@ -54,8 +54,8 @@ Templates must not rely on URL reversing; use fixed paths:
 ### login.html
 error (str|None), next (str|None), app_name, version, csrf_token.
 POST /login fields: username, password, csrf_token, next. Split layout:
-left product pitch + feature bullets, right login card. Demo hint text:
-"首次启动的随机密码见容器日志或 data/initial_admin_password.txt".
+left product pitch + feature bullets, right login card. Do not expose
+bootstrap password/path hints on the public login page.
 
 ### dashboard.html
 stats: see Repo.dashboard(): channels{total,enabled,ok,error,private,pending,

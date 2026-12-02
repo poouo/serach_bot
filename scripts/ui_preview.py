@@ -24,11 +24,14 @@ from zoneinfo import ZoneInfo
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 
 ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
 TEMPLATE_DIR = ROOT / "app" / "web" / "templates"
 OUT_DIR = ROOT / "data" / "ui_preview"
 
+from app.version import __version__ as VERSION  # noqa: E402
+
 APP_NAME = "TG Search"
-VERSION = "1.0.0"
 DISPLAY_TZ = "Asia/Shanghai"
 
 MEDIA_LABELS = {

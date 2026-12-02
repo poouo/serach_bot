@@ -261,7 +261,9 @@ class BotService:
         self._app: Application | None = None
         self._running = False
         self._webhook_mode = False
-        self._username = str(getattr(settings, "bot_username", "") or "").lstrip("@")
+        self._username = str(
+            runtime.get("bot_username") or getattr(settings, "bot_username", "") or ""
+        ).lstrip("@")
         self._started_at = 0.0
         self._last_error = ""
         self._alert_counts: dict[tuple[int, str], int] = {}
@@ -282,12 +284,26 @@ class BotService:
         return self._username
 
     @property
+    def token(self) -> str:
+        """Bot token from the runtime settings table (DB overrides env)."""
+        return str(self.runtime.get("bot_token") or "").strip()
+
+    @property
+    def token_configured(self) -> bool:
+        return bool(self.token)
+
+    @property
+    def enabled_setting(self) -> bool:
+        return bool(
+            self.runtime.get_bool("bot_enabled", bool(getattr(self.settings, "bot_enabled", True)))
+        )
+
+    @property
     def enabled(self) -> bool:
-        token = str(getattr(self.settings, "bot_token", "") or "").strip()
-        return bool(getattr(self.settings, "bot_enabled", True) and token)
+        return bool(self.enabled_setting and self.token)
 
     def status(self) -> dict[str, Any]:
-        """Small status dict for the web admin panel."""
+        """Small status dict for the web admin panel (never includes the token)."""
         if not self._running:
             mode = "disabled"
         elif self._webhook_mode:
@@ -295,7 +311,8 @@ class BotService:
         else:
             mode = "polling"
         return {
-            "enabled": self.enabled,
+            "configured": self.token_configured,
+            "enabled": self.enabled_setting,
             "running": self._running,
             "username": self._username,
             "mode": mode,
@@ -312,19 +329,40 @@ class BotService:
     def _build_application(self) -> Application:
         from .handlers import register_handlers
 
-        token = str(getattr(self.settings, "bot_token", "") or "").strip()
+        token = self.token
+        if not token:
+            raise RuntimeError("Telegram bot token is not configured")
         application = Application.builder().token(token).build()
         register_handlers(application, self)
         return application
 
+    async def reload(self) -> dict[str, Any]:
+        """Stop the current bot, re-read DB settings and start again."""
+        await self.stop()
+        self._last_error = ""
+        self._username = str(
+            self.runtime.get("bot_username") or getattr(self.settings, "bot_username", "") or ""
+        ).lstrip("@")
+        await self.start()
+        return self.status()
+
     async def start(self) -> None:
-        """Build and start the PTB Application; no-op without a BOT_TOKEN."""
+        """Build and start the PTB Application; no-op without a configured token."""
+        self._last_error = ""
+        self._username = str(
+            self.runtime.get("bot_username") or getattr(self.settings, "bot_username", "") or ""
+        ).lstrip("@")
         if self._running:
             return
         if not self.enabled:
-            logger.info("Telegram bot disabled: BOT_TOKEN is empty or BOT_ENABLED=0")
+            logger.info("Telegram bot disabled: token is empty or BOT_ENABLED=0")
             return
-        application = self._build_application()
+        try:
+            application = self._build_application()
+        except Exception as exc:
+            logger.warning("Telegram bot configuration invalid: %s", exc)
+            self._last_error = str(exc) or "invalid bot token"
+            return
         self._app = application
         try:
             await application.initialize()

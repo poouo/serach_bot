@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import html
 import json
+import logging
 import os
 import re
 import shutil
@@ -31,6 +32,8 @@ from ..utils import (
     normalize_username,
 )
 from .auth import require_admin_api, require_csrf, require_public_token
+
+logger = logging.getLogger("tgsearch.web.api")
 
 
 class ChannelsAddPayload(BaseModel):
@@ -105,6 +108,13 @@ class SettingsPayload(BaseModel):
 
 class SettingsResetPayload(BaseModel):
     keys: list[str] | None = None
+
+
+class BotConfigPayload(BaseModel):
+    token: str = ""
+    username: str = ""
+    enabled: bool = True
+    clear_token: bool = False
 
 
 class TokenPayload(BaseModel):
@@ -591,6 +601,11 @@ def create_api_router(ctx) -> APIRouter:
 
     # --------------------------------------------------------------- settings
 
+    def public_runtime() -> dict[str, str]:
+        values = ctx.runtime.all()
+        values.pop("bot_token", None)
+        return values
+
     @admin_router.post("/settings")
     def update_settings(
         payload: SettingsPayload,
@@ -620,7 +635,7 @@ def create_api_router(ctx) -> APIRouter:
         if cleaned:
             ctx.runtime.update(cleaned)
             audit(request, admin, "settings.update", detail=",".join(cleaned.keys()))
-        return {"values": ctx.runtime.all()}
+        return {"values": public_runtime()}
 
     @admin_router.post("/settings/reset")
     def reset_settings(
@@ -633,7 +648,60 @@ def create_api_router(ctx) -> APIRouter:
         keys = [key for key in keys if key in RUNTIME_DEFAULTS]
         ctx.runtime.reset(keys)
         audit(request, admin, "settings.reset", detail=",".join(keys))
-        return {"values": ctx.runtime.all()}
+        return {"values": public_runtime()}
+
+    @admin_router.post("/bot")
+    async def update_bot_config(
+        payload: BotConfigPayload,
+        request: Request,
+        admin: str = Depends(require_admin_api),
+        _csrf: None = Depends(require_csrf),
+    ):
+        current_token = str(ctx.runtime.get("bot_token", "") or "").strip()
+        token = str(payload.token or "").strip()
+        if token:
+            if not re.match(r"^[0-9]+:[A-Za-z0-9_-]+$", token):
+                raise HTTPException(status_code=400, detail="Bot Token 格式不正确")
+        elif payload.clear_token:
+            token = ""
+        else:
+            token = current_token
+
+        username = str(payload.username or "").strip().lstrip("@")
+        if username and not re.match(r"^[A-Za-z][A-Za-z0-9_]{2,31}$", username):
+            raise HTTPException(status_code=400, detail="Bot 用户名格式不正确")
+        enabled = bool(payload.enabled)
+
+        ctx.runtime.update(
+            {
+                "bot_token": token,
+                "bot_username": username,
+                "bot_enabled": "1" if enabled else "0",
+            }
+        )
+        status: dict[str, Any] = {}
+        bot = ctx.bot
+        if bot is not None:
+            try:
+                status = await bot.reload()
+            except Exception:
+                logger.exception("Telegram bot reload failed after admin config update")
+                try:
+                    status = bot.status()
+                except Exception:
+                    status = {}
+        audit(
+            request,
+            admin,
+            "bot.configure",
+            detail="enabled=%s,configured=%s" % (enabled, bool(token)),
+        )
+        return {
+            "ok": True,
+            "status": status,
+            "configured": bool(token),
+            "enabled": enabled,
+        }
 
     # ----------------------------------------------------------------- tokens
 

@@ -189,10 +189,6 @@ class Settings:
         return self.data_dir / "logs"
 
     @property
-    def initial_password_file(self) -> Path:
-        return self.data_dir / "initial_admin_password.txt"
-
-    @property
     def is_https(self) -> bool:
         return self.base_url.lower().startswith("https://")
 

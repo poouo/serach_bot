@@ -92,7 +92,7 @@
     <div class="card__header card__header--bordered">
       <div class="card__titles">
         <p class="card__title">{{ icon('send', 16) }}Telegram Bot</p>
-        <p class="card__desc">用户通过 Bot 搜索公开频道消息；Bot 配置来自环境变量，修改后需重启服务。</p>
+        <p class="card__desc">用户通过 Bot 搜索公开频道消息；Token 保存在后台数据库，保存后自动应用。</p>
       </div>
       <div class="card__actions">
         {% if bot_status.get('running') %}
@@ -119,14 +119,39 @@
           {% endif %}
         </div>
         <div>
-          <p class="strong text-sm mb-2">接入步骤</p>
-          <ol class="step-list">
-            <li>在 Telegram 中通过 <code class="inline">@BotFather</code> 创建 Bot，获取 Bot Token。</li>
-            <li>将 Token 写入项目 <code class="inline">.env</code> 的 <code class="inline">TG_BOT_TOKEN=...</code>，并设置 <code class="inline">TG_BOT_ENABLED=1</code>。</li>
-            <li>如需 Webhook 模式，配置 <code class="inline">BASE_URL</code> 与 <code class="inline">TG_BOT_WEBHOOK_URL</code> 后重启服务。</li>
-            <li>重启后 Bot 会自动注册命令，用户即可在 Telegram 中搜索。</li>
-          </ol>
-          <div class="form-note form-note--warn mt-2">{{ icon('alert', 15) }}<span>Bot Token 只能通过环境变量配置，后台界面不存储明文 Token。</span></div>
+          <p class="strong text-sm mb-2">Bot 配置</p>
+          <form class="js-api-form" data-endpoint="/api/admin/bot" data-method="POST" data-success="Bot 配置已保存并应用" data-reload="true">
+            <div class="field">
+              <label class="field__label" for="bot-token">Bot Token</label>
+              <input class="input" id="bot-token" name="token" type="password" autocomplete="new-password"
+                     placeholder="{% if bot_status.get('configured') %}已保存，留空保持不变{% else %}123456789:AA...{% endif %}">
+              <p class="field__hint">在 Telegram <code class="inline">@BotFather</code> 获取。Token 保存在 PostgreSQL，接口不会回显明文。</p>
+            </div>
+            <div class="field">
+              <label class="field__label" for="bot-username">Bot 用户名</label>
+              <input class="input" id="bot-username" name="username" type="text" autocomplete="off"
+                     value="{{ bot_status.get('username') or '' }}" placeholder="my_search_bot（不带 @）">
+            </div>
+            <label class="switch mt-2">
+              <input type="checkbox" name="enabled" data-type="bool" {% if bot_status.get('enabled') %}checked{% endif %}>
+              <span class="switch__track"></span>
+              <span class="switch__label">启用 Bot</span>
+            </label>
+            {% if bot_status.get('configured') %}
+            <label class="switch mt-2">
+              <input type="checkbox" name="clear_token" data-type="bool">
+              <span class="switch__track"></span>
+              <span class="switch__label">清除已保存的 Token（停止 Bot）</span>
+            </label>
+            {% endif %}
+            <div class="form-actions mt-2">
+              <button type="submit" class="btn btn--primary btn--sm">{{ icon('check', 15) }}保存并应用</button>
+            </div>
+          </form>
+          {% if bot_status.get('last_error') %}
+          <div class="form-note form-note--warn mt-2">{{ icon('alert', 15) }}<span>最近错误：{{ bot_status.get('last_error') }}</span></div>
+          {% endif %}
+          <div class="form-note mt-2">{{ icon('info', 15) }}<span>保存后会自动停止并重启 Bot，不需要重建容器。Webhook、代理等高级项仍可通过安装目录下的 .env 配置。</span></div>
         </div>
       </div>
     </div>

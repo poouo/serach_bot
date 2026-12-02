@@ -102,6 +102,9 @@ def create_app(settings=None) -> FastAPI:
             "crawl_backfill_pages": str(settings.crawl_backfill_pages),
             "crawl_pages_per_run": str(settings.crawl_pages_per_run),
             "crawl_history_pages_per_run": str(settings.crawl_history_pages_per_run),
+            "bot_token": settings.bot_token,
+            "bot_username": settings.bot_username,
+            "bot_enabled": "1" if settings.bot_enabled else "0",
         }
     )
     runtime = RuntimeSettings(db, runtime_defaults)
@@ -138,14 +141,13 @@ def create_app(settings=None) -> FastAPI:
             try:
                 from .bot.service import BotService
 
-                if settings.bot_active:
-                    bot = BotService(
-                        settings=settings,
-                        db=db,
-                        repo=repo,
-                        runtime=runtime,
-                        search_service=search,
-                    )
+                bot = BotService(
+                    settings=settings,
+                    db=db,
+                    repo=repo,
+                    runtime=runtime,
+                    search_service=search,
+                )
             except Exception:
                 logger.exception("Telegram bot failed to initialize; continuing without it")
                 bot = None
@@ -155,9 +157,8 @@ def create_app(settings=None) -> FastAPI:
                 try:
                     await bot.start()
                 except Exception:
-                    logger.exception("Telegram bot failed to start; continuing without it")
-                    ctx.bot = None
-                    bot = None
+                    logger.exception("Telegram bot failed to start; continuing with the admin config available")
+            
             await crawl.start()
             maintenance = MaintenanceService(settings=settings, db=db, repo=repo, runtime=runtime)
             ctx.maintenance = maintenance
@@ -268,7 +269,7 @@ def create_app(settings=None) -> FastAPI:
         secret = current.settings.bot_webhook_secret
         if secret and request.headers.get("x-telegram-bot-api-secret-token", "") != secret:
             raise HTTPException(status_code=403, detail="invalid webhook secret")
-        if current.bot is None:
+        if current.bot is None or not getattr(current.bot, "running", False):
             raise HTTPException(status_code=503, detail="bot not running")
         try:
             payload = await request.json()
@@ -294,7 +295,7 @@ def create_app(settings=None) -> FastAPI:
                 "crawl_status": {},
                 "nav_badges": {},
                 "now_ts": int(time.time()),
-                "bot_active": bool(state.settings.bot_token),
+                "bot_active": bool(str(state.runtime.get("bot_token", "") or "").strip()),
             },
             status_code=exc.status_code,
         )
@@ -322,7 +323,7 @@ def create_app(settings=None) -> FastAPI:
                     "crawl_status": {},
                     "nav_badges": {},
                     "now_ts": int(time.time()),
-                    "bot_active": bool(state.settings.bot_token),
+                    "bot_active": bool(str(state.runtime.get("bot_token", "") or "").strip()),
                 },
                 status_code=500,
             )

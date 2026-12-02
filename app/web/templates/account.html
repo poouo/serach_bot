@@ -105,7 +105,7 @@
     </div>
     <div class="card__body">
       <div class="grid grid--3">
-        <div class="form-note">{{ icon('key', 15) }}<span>首次启动的随机密码保存在 <code class="inline">data/initial_admin_password.txt</code> 或容器启动日志中，请尽快修改。</span></div>
+        <div class="form-note">{{ icon('key', 15) }}<span>管理员密码以哈希形式保存在数据库中，修改后立即生效。请使用足够强度的新密码。</span></div>
         <div class="form-note">{{ icon('globe', 15) }}<span>生产环境建议配置 HTTPS（<code class="inline">BASE_URL=https://...</code>），避免密码与会话在明文链路中传输。</span></div>
         <div class="form-note">{{ icon('shield', 15) }}<span>不要在公网暴露 <code class="inline">/docs</code> 与后台入口而不设防；可通过反向代理限制访问来源 IP。</span></div>
       </div>

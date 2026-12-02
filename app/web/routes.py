@@ -576,6 +576,7 @@ def create_web_router(ctx) -> APIRouter:
         if redirect:
             return redirect
         current = ctx.runtime.all()
+        current.pop("bot_token", None)
         groups = []
         for key, title, desc, keys in GROUP_DEFS:
             items = []
@@ -725,7 +726,7 @@ def _make_renderer(ctx):
         )
         context.setdefault("nav_badges", nav_badges())
         context.setdefault("now_ts", int(time.time()))
-        context.setdefault("bot_active", bool(getattr(ctx.settings, "bot_token", "")))
+        context.setdefault("bot_active", bool(str(ctx.runtime.get("bot_token", "") or "").strip()))
         context.setdefault("flash", None)
         return ctx.templates.TemplateResponse(request, template, context, status_code=status_code)
 
@@ -772,31 +773,34 @@ def _filter_qs(request: Request, *exclude: str) -> str:
 
 
 def _bot_status(ctx) -> dict[str, Any]:
-    base = {
-        "configured": bool(ctx.settings.bot_token),
-        "enabled": bool(ctx.settings.bot_enabled),
-        "running": False,
-        "username": ctx.settings.bot_username or "—",
-        "webhook_url": ctx.settings.bot_webhook_url,
-        "mode": "webhook" if ctx.settings.bot_webhook_url else "polling",
-        "note": "",
-    }
+    status: dict[str, Any] = {}
     if ctx.bot is not None:
         try:
             status = ctx.bot.status() or {}
         except Exception:
             status = {}
-        if isinstance(status, dict):
-            for key in ("running", "username", "mode", "note"):
-                if status.get(key) not in (None, ""):
-                    base[key] = status[key]
-            base["configured"] = base["configured"] or bool(status.get("configured"))
+    if not isinstance(status, dict):
+        status = {}
+    token = str(ctx.runtime.get("bot_token", "") or "").strip()
+    enabled = bool(status.get("enabled", ctx.runtime.get_bool("bot_enabled", True)))
+    base = {
+        "configured": bool(status.get("configured", bool(token))),
+        "enabled": enabled,
+        "running": bool(status.get("running")),
+        "username": str(status.get("username") or ctx.runtime.get("bot_username", "") or ""),
+        "webhook_url": str(status.get("webhook_url") or ctx.settings.bot_webhook_url or ""),
+        "mode": str(status.get("mode") or "disabled"),
+        "last_error": str(status.get("last_error") or ""),
+        "note": "",
+    }
     if not base["configured"]:
-        base["note"] = "未配置 BOT_TOKEN，Bot 搜索功能关闭（Web 后台不受影响）"
+        base["note"] = "还没有配置 Bot Token。保存后会自动启动 Bot，无需重建容器。"
+    elif not base["enabled"]:
+        base["note"] = "Bot 已停用；打开启用开关并保存即可启动。"
     elif not base["running"]:
-        base["note"] = "Bot 配置存在，但当前未运行，请查看容器日志"
-    elif not ctx.settings.bot_username:
-        base["note"] = "建议在 .env 里设置 BOT_USERNAME（不带 @）以便模板展示"
+        base["note"] = "Bot 已配置但当前未运行。" + (
+            " 错误：" + base["last_error"] if base["last_error"] else " 请检查 Token 是否有效或稍后重试。"
+        )
     return base
 
 
