@@ -10,6 +10,7 @@
 
 {% block header_actions %}
 <button type="button" class="btn btn--secondary btn--sm" data-action="refresh-page">{{ icon('refresh', 15) }}刷新</button>
+<button type="button" class="btn btn--secondary btn--sm" data-action="content-dedupe-apply" data-confirm="将扫描全部消息并按当前设置整理重复内容。关闭删除选项时只会隐藏重复项，确定继续？" data-confirm-title="整理重复内容" data-confirm-text="开始整理">{{ icon('layers', 15) }}整理重复内容</button>
 <button type="button" class="btn btn--primary btn--sm" data-action="rules-apply">{{ icon('zap', 15) }}应用到已有数据</button>
 {% endblock %}
 

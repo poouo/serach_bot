@@ -420,6 +420,27 @@ def test_ad_filter_preset_is_idempotent(client):
     assert ctx.content_filter.matches_any("加微信领取课程") is True
 
 
+def test_content_dedupe_endpoint_hides_existing_duplicates(client):
+    csrf = _login(client)
+    headers = {"X-CSRF-Token": csrf}
+    ctx = client.app.state.ctx
+    first, _ = ctx.repo.channels.add("dedupe_web_a")
+    second, _ = ctx.repo.channels.add("dedupe_web_b")
+    text = "这是一段足够长的跨频道重复内容用于整理测试"
+    for channel, msg_id in ((first, 1), (second, 1)):
+        ctx.repo.messages.upsert_many(
+            channel["id"],
+            [ctx.repo.messages.prepare(msg_id=msg_id, posted_at=1796000000, text=text, html=text)],
+        )
+    response = client.post("/api/admin/content/dedupe", json={}, headers=headers)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    assert data["scanned"] == 2
+    assert data["duplicates"] == 1
+    assert data["hidden"] == 1
+    assert ctx.repo.messages.get_by_channel_msg(second["id"], 1)["hidden"] == 1
+
+
 def test_healthz(client):
     response = client.get("/healthz")
     assert response.status_code == 200

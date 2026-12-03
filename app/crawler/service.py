@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 from typing import Any, Awaitable, Callable
 
+from ..content_dedupe import content_length
 from ..content_filter import ContentFilter
 from ..repositories import Repo
 from .client import TelegramPreviewClient
@@ -523,6 +524,11 @@ class CrawlService:
         prepared = []
         rejected = 0
         rule_ids: set[int] = set()
+        dedupe_enabled = self.runtime.get_bool("content_dedupe_enabled", False)
+        dedupe_min = max(1, self.runtime.get_int("content_dedupe_min_chars", 20))
+        cross_channel_only = self.runtime.get_bool("content_dedupe_cross_channel_only", True)
+        delete_duplicates = self.runtime.get_bool("content_dedupe_delete_duplicates", False)
+        seen_keys: dict[str, dict[str, Any]] = {}
         for message in messages:
             verdict = self.content_filter.check(
                 message.text or "",
@@ -534,30 +540,53 @@ class CrawlService:
             if verdict.action == "reject":
                 rejected += 1
                 continue
-            prepared.append(
-                self.repo.messages.prepare(
-                    msg_id=message.msg_id,
-                    posted_at=message.posted_at,
-                    text=message.text,
-                    html=message.html,
-                    media_type=message.media_type,
-                    media_url=message.media_url,
-                    thumb_url=message.thumb_url,
-                    duration_seconds=message.duration_seconds,
-                    link_url=message.link_url,
-                    link_title=message.link_title,
-                    link_description=message.link_description,
-                    link_image=message.link_image,
-                    views=message.views,
-                    forwards=message.forwards,
-                    replies=message.replies,
-                    reply_to_msg_id=message.reply_to_msg_id,
-                    forwarded_from=message.forwarded_from,
-                    is_pinned=message.is_pinned,
-                    hidden=verdict.action == "hide",
-                    edited_at=message.edited_at,
-                )
+            item = self.repo.messages.prepare(
+                msg_id=message.msg_id,
+                posted_at=message.posted_at,
+                text=message.text,
+                html=message.html,
+                media_type=message.media_type,
+                media_url=message.media_url,
+                thumb_url=message.thumb_url,
+                duration_seconds=message.duration_seconds,
+                link_url=message.link_url,
+                link_title=message.link_title,
+                link_description=message.link_description,
+                link_image=message.link_image,
+                views=message.views,
+                forwards=message.forwards,
+                replies=message.replies,
+                reply_to_msg_id=message.reply_to_msg_id,
+                forwarded_from=message.forwarded_from,
+                is_pinned=message.is_pinned,
+                hidden=verdict.action == "hide",
+                edited_at=message.edited_at,
             )
+            if dedupe_enabled and content_length(message.text) >= dedupe_min:
+                key = str(item.get("dedupe_key") or "")
+                duplicate = None
+                if key:
+                    prior = seen_keys.get(key)
+                    if prior is not None and (not cross_channel_only or int(prior["channel_id"]) != channel_id):
+                        duplicate = prior
+                    if duplicate is None:
+                        duplicate = self.repo.messages.find_duplicate(
+                            key,
+                            channel_id=channel_id,
+                            msg_id=message.msg_id,
+                            cross_channel_only=cross_channel_only,
+                            min_chars=dedupe_min,
+                        )
+                if duplicate is not None:
+                    if delete_duplicates:
+                        rejected += 1
+                        continue
+                    item["hidden"] = 1
+                    item["duplicate_of"] = duplicate.get("id")
+                else:
+                    if key:
+                        seen_keys[key] = {"id": None, "channel_id": channel_id}
+            prepared.append(item)
         result = self.repo.messages.upsert_many(channel_id, prepared)
         result["filtered"] = rejected
         result["rule_ids"] = rule_ids

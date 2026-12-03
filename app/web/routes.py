@@ -65,6 +65,10 @@ GROUP_DEFS = [
             "web_search_page_size",
             "max_search_query_length",
             "cross_channel_dedupe",
+            "content_dedupe_enabled",
+            "content_dedupe_min_chars",
+            "content_dedupe_cross_channel_only",
+            "content_dedupe_delete_duplicates",
         ],
     ),
 ]

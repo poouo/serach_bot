@@ -13,7 +13,7 @@ from app.crawler.mtproto import MTProtoError
 from app.crawler.service import CrawlService
 from app.repositories import Repo
 from app.search import SearchService
-from tests.conftest import TEST_DATABASE_URL
+from tests.conftest import TEST_DATABASE_URL, add_message
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
@@ -194,6 +194,66 @@ def test_discovery_collects_link_and_forward_sources():
     candidates = dummy._collect_candidates(parsed)
     assert "from_link" in candidates
     assert "from_forward" in candidates
+
+@pytest.mark.asyncio
+async def test_ingestion_hides_cross_channel_duplicate(db, repo, runtime, settings):
+    runtime.update(
+        {
+            "content_dedupe_enabled": "1",
+            "content_dedupe_min_chars": "3",
+            "content_dedupe_cross_channel_only": "1",
+            "content_dedupe_delete_duplicates": "0",
+        }
+    )
+    first, _ = repo.channels.add("dedupe_existing")
+    second, _ = repo.channels.add("dedupe_target")
+    text = "这是跨频道重复内容"
+    add_message(repo, first["id"], 1, text)
+    service = _service(
+        db,
+        repo,
+        runtime,
+        settings,
+        FakeClient(""),
+    )
+    service._persist_messages(
+        second["id"],
+        [
+            ParsedMessage(
+                msg_id=1,
+                posted_at=int(time.time()),
+                text=text,
+                html=text,
+            )
+        ],
+    )
+    inserted = repo.messages.get_by_channel_msg(second["id"], 1)
+    assert inserted is not None
+    assert inserted["hidden"] == 1
+    assert inserted["duplicate_of"] == repo.messages.get_by_channel_msg(first["id"], 1)["id"]
+
+
+@pytest.mark.asyncio
+async def test_ingestion_can_delete_cross_channel_duplicate(db, repo, runtime, settings):
+    runtime.update(
+        {
+            "content_dedupe_enabled": "1",
+            "content_dedupe_min_chars": "3",
+            "content_dedupe_cross_channel_only": "1",
+            "content_dedupe_delete_duplicates": "1",
+        }
+    )
+    first, _ = repo.channels.add("dedupe_existing_delete")
+    second, _ = repo.channels.add("dedupe_target_delete")
+    text = "这是准备删除的重复内容"
+    add_message(repo, first["id"], 1, text)
+    service = _service(db, repo, runtime, settings, FakeClient(""))
+    result = service._persist_messages(
+        second["id"],
+        [ParsedMessage(msg_id=1, posted_at=int(time.time()), text=text, html=text)],
+    )
+    assert result["filtered"] == 1
+    assert repo.messages.get_by_channel_msg(second["id"], 1) is None
 
 
 @pytest.mark.asyncio

@@ -20,7 +20,7 @@ from psycopg_pool import ConnectionPool, PoolTimeout
 
 logger = logging.getLogger(__name__)
 
-SCHEMA_VERSION = 5
+SCHEMA_VERSION = 6
 
 SCHEMA_STATEMENTS: list[str] = [
     """
@@ -85,6 +85,8 @@ SCHEMA_STATEMENTS: list[str] = [
                 )
             END
         ) STORED,
+        dedupe_key TEXT,
+        duplicate_of BIGINT,
         link_url TEXT,
         link_title TEXT,
         link_description TEXT,
@@ -119,6 +121,9 @@ SCHEMA_STATEMENTS: list[str] = [
     ) STORED
     """,
     "CREATE INDEX IF NOT EXISTS idx_messages_content_hash ON messages (content_hash)",
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS dedupe_key TEXT",
+    "ALTER TABLE messages ADD COLUMN IF NOT EXISTS duplicate_of BIGINT",
+    "CREATE INDEX IF NOT EXISTS idx_messages_dedupe_key ON messages (dedupe_key) WHERE dedupe_key IS NOT NULL",
     "CREATE INDEX IF NOT EXISTS idx_messages_media_posted ON messages (media_type, posted_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_messages_channel_date ON messages (channel_id, posted_at DESC)",
     "CREATE INDEX IF NOT EXISTS idx_messages_date_desc ON messages (posted_at DESC)",

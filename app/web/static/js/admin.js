@@ -678,6 +678,18 @@
         reloadSoon(500);
       });
     },
+    'content-dedupe-apply': function () {
+      return api('/api/admin/content/dedupe', { method: 'POST', body: {} }).then(function (result) {
+        var stats = result || {};
+        toast(
+          '整理完成：扫描 ' + (stats.scanned || 0) + ' 条，重复 ' + (stats.duplicates || 0) +
+          ' 条，隐藏 ' + (stats.hidden || 0) + ' 条，删除 ' + (stats.deleted || 0) + ' 条',
+          'success',
+          6000
+        );
+        reloadSoon(800);
+      });
+    },
     'rule-preset': function (el) {
       var mode = el.getAttribute('data-mode') === 'reject' ? 'reject' : 'hide';
       return api('/api/admin/content/rules/preset', { method: 'POST', body: { action: mode } }).then(function (result) {

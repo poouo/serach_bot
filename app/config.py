@@ -61,6 +61,10 @@ RUNTIME_DEFAULTS: dict[str, str] = {
     "web_search_page_size": "20",
     "max_search_query_length": "128",
     "cross_channel_dedupe": "1",
+    "content_dedupe_enabled": "0",
+    "content_dedupe_min_chars": "20",
+    "content_dedupe_cross_channel_only": "1",
+    "content_dedupe_delete_duplicates": "0",
 }
 
 RUNTIME_SETTING_META: dict[str, dict[str, str]] = {
@@ -102,6 +106,28 @@ RUNTIME_SETTING_META: dict[str, dict[str, str]] = {
         "type": "bool",
         "label": "跨频道内容去重",
         "help": "开启后，正文、媒体和链接完全相同的消息只展示一条；内容有任何差异都不会合并。后台内容管理仍保留全部原始记录。",
+    },
+    "content_dedupe_enabled": {
+        "type": "bool",
+        "label": "收录时整理重复内容",
+        "help": "开启后，抓取入库时按规范化正文指纹识别重复内容；默认只隐藏重复项，不删除原始记录。",
+    },
+    "content_dedupe_min_chars": {
+        "type": "int",
+        "label": "参与整理的最短正文长度",
+        "help": "太短的消息（如“ok”“收到”）不参与去重，避免误伤。",
+        "min": "1",
+        "max": "500",
+    },
+    "content_dedupe_cross_channel_only": {
+        "type": "bool",
+        "label": "仅整理跨频道重复",
+        "help": "开启后只隐藏出现在不同频道的重复内容；同一频道内的重复消息保留。",
+    },
+    "content_dedupe_delete_duplicates": {
+        "type": "bool",
+        "label": "整理时直接删除重复消息",
+        "help": "关闭时只隐藏重复消息（推荐）；开启后会从数据库删除重复记录，历史整理同样生效。",
     },
 }
 

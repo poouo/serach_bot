@@ -28,6 +28,7 @@
 - PostgreSQL 全文索引（tsvector + GIN），中文沿用 bigram 分词（"人工智能"、"智能" 都能搜到），英文按单词/前缀匹配
 - 支持精确短语、排除词、频道过滤、时间过滤、媒体类型过滤、浏览量过滤、排序和分页
 - 跨频道内容去重：正文、媒体、链接完全一致时只展示一条；有任何差异都不合并。内容指纹使用 PostgreSQL 生成列 + btree 索引，避免查询时逐行动态哈希
+- 收录时可整理重复正文：规范化空白/字符宽度后相同的消息自动隐藏或删除，支持最短长度、仅跨频道、隐藏/删除策略，已有数据库可一键整理
 - 搜索结果高亮、摘要、原消息链接、频道信息、媒体预览字段
 - 性能足够个人/小团队使用：十万级消息通常毫秒到百毫秒级返回
 
@@ -128,10 +129,10 @@ ghcr.io/poouo/serach_bot:latest
 curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/main/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
-如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.7.31`：
+如果已经是 root，或系统没有 sudo，把最后的 `sudo bash` 换成 `bash` 即可。想固定版本，把 URL 里的 `main` 换成 `v1.8.0`：
 
 ~~~bash
-curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.7.31/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
+curl -fsSL https://raw.githubusercontent.com/poouo/serach_bot/v1.8.0/deploy.sh -o /tmp/tgsearch-deploy.sh && sudo bash /tmp/tgsearch-deploy.sh
 ~~~
 
 > 不要使用 `curl ... | sudo bash`：安装脚本有交互菜单，管道方式会读不到终端输入。请先下载到 /tmp 再执行，或者 clone 后运行。
@@ -188,6 +189,17 @@ https://t.me/techcrunch
 4. 新频道加入后会继续被抓取，并继续产生新的候选，形成递归扩图
 
 自动添加前会验证频道公开、可读取消息并达到订阅数门槛；私有不存在的候选会被忽略。如果候选质量差，提高提及次数和订阅数门槛；如果扩张太慢，再适当降低。
+
+#### 内容重复整理
+
+抓取内容长期运行后，不同频道可能转发同一段正文。可在「系统设置 → 抓取与索引 → 索引与数据」配置：
+
+- 收录时整理重复内容：开启后新抓取消息入库时按规范化正文指纹识别重复
+- 参与整理的最短正文长度：建议 20，避免把“ok/收到”这类短消息误判
+- 仅整理跨频道重复：建议开启，同频道内的重复消息保留
+- 整理时直接删除重复消息：默认关闭，只隐藏；确认无误后再考虑开启删除
+
+已有数据库整理：进入「过滤规则」页，点击「整理重复内容」，系统会扫描现有消息并执行相同的隐藏/删除策略。规范化只处理 Unicode 兼容字符、零宽字符和多余空白，**不会删改正文文字、链接或标点，也不会模糊匹配近似内容**。
 
 ### 5. 配置 Telegram Bot（可选）
 
@@ -257,7 +269,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
 
 ## 版本、镜像与更新
 
-- 当前版本：应用 1.7.31，部署脚本 2.3.0
+- 当前版本：应用 1.8.0，部署脚本 2.3.0
 - GitHub Actions 工作流：.github/workflows/docker.yml
 - 构建平台：linux/amd64 与 linux/arm64（Docker Buildx + QEMU）
 - 镜像标签规则：
@@ -271,7 +283,7 @@ compose 会启动 app + postgres 两个容器，PostgreSQL 宿主机端口为 12
   3. git push origin main --tags
   4. Actions 自动构建并推送镜像；服务器上执行 sudo bash deploy.sh 选择「更新」，按提示输入目标标签即可
 - 镜像地址：ghcr.io/poouo/serach_bot
-- 当前正式版本标签：1.7.31；部署/更新时可在脚本中输入 1.7.31 固定版本，默认使用 latest 跟随最新构建
+- 当前正式版本标签：1.8.0；部署/更新时可在脚本中输入 1.8.0 固定版本，默认使用 latest 跟随最新构建
 - 如果镜像包默认是私有的：到 GitHub 个人/组织 Packages 页面把包设为 Public，或在服务器上 docker login ghcr.io（脚本会在拉取失败时提示）
 
 ## GitHub Actions 自动构建镜像
@@ -423,6 +435,7 @@ Web 搜索框、Bot 的 /search 以及私聊搜索都支持以下语法（可组
 | 内容管理 | 筛选已抓数据、批量隐藏/删除、按筛选条件清理、查看被隐藏消息 |
 | 过滤规则 | 关键词/正则规则：抓取时丢弃或隐藏，支持应用到已有数据 |
 | 频道发现 | 从消息、链接、转发来源挖掘候选频道；可审核，也可按阈值自动递归添加 |
+| 内容整理 | 规范化正文后整理跨频道/全局重复内容，支持隐藏或删除；已有数据可一键扫描 |
 | Bot 用户 | 用户列表、语言/偏好、搜索次数、封禁 |
 | 日志与监控 | 抓取任务、搜索日志、审计日志、24h 抓取成功率 |
 | 系统设置 | 运行时参数、Bot 状态、API Token、系统信息 |

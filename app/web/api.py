@@ -24,6 +24,7 @@ from fastapi.responses import FileResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
 from ..config import RUNTIME_DEFAULTS, RUNTIME_SETTING_META
+from ..content_dedupe import apply_existing_dedupe
 from ..crawler.mtproto import MTProtoError
 from ..search_guard import BlockedSearchError
 from ..utils import (
@@ -565,6 +566,27 @@ def create_api_router(ctx) -> APIRouter:
         ctx.content_filter.invalidate()
         audit(request, admin, "content_rule.create", str(rule_id), pattern)
         return {"id": rule_id, "rule": ctx.repo.content_rules.get(rule_id)}
+
+    @admin_router.post("/content/dedupe")
+    def dedupe_existing_content(
+        request: Request,
+        admin: str = Depends(require_admin_api),
+        _csrf: None = Depends(require_csrf),
+    ):
+        stats = apply_existing_dedupe(
+            ctx.db,
+            delete_duplicates=ctx.runtime.get_bool("content_dedupe_delete_duplicates", False),
+            cross_channel_only=ctx.runtime.get_bool("content_dedupe_cross_channel_only", True),
+            min_chars=ctx.runtime.get_int("content_dedupe_min_chars", 20),
+        )
+        audit(
+            request,
+            admin,
+            "content.dedupe",
+            detail="scanned=%s,duplicates=%s,hidden=%s,deleted=%s"
+            % (stats["scanned"], stats["duplicates"], stats["hidden"], stats["deleted"]),
+        )
+        return {"ok": True, **stats}
 
     @admin_router.post("/content/rules/preset")
     def create_content_rule_preset(

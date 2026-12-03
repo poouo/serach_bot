@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Iterable, Sequence
 
+from .content_dedupe import content_fingerprint
 from .search import tokenize_for_index
 from .utils import extract_hashtags, extract_usernames, normalize_username, now_ts, truncate
 
@@ -377,6 +378,8 @@ MESSAGE_CONTENT_FIELDS = (
     "media_url",
     "thumb_url",
     "duration_seconds",
+    "dedupe_key",
+    "duplicate_of",
     "link_url",
     "link_title",
     "link_description",
@@ -401,6 +404,7 @@ class MessageRepo:
         media_url: str | None = None,
         thumb_url: str | None = None,
         duration_seconds: int | None = None,
+        duplicate_of: int | None = None,
         link_url: str | None = None,
         link_title: str | None = None,
         link_description: str | None = None,
@@ -426,6 +430,8 @@ class MessageRepo:
             "media_url": media_url,
             "thumb_url": thumb_url,
             "duration_seconds": int(duration_seconds) if duration_seconds is not None else None,
+            "dedupe_key": content_fingerprint(text),
+            "duplicate_of": int(duplicate_of) if duplicate_of is not None else None,
             "link_url": link_url,
             "link_title": link_title,
             "link_description": link_description,
@@ -449,7 +455,7 @@ class MessageRepo:
         msg_ids = [item["msg_id"] for item in items]
         placeholders = ",".join("?" for _ in msg_ids)
         existing_rows = self.db.query(
-            "SELECT id, msg_id, text, html, media_type, media_url, duration_seconds, link_url FROM messages "
+            "SELECT id, msg_id, text, html, media_type, media_url, duration_seconds, dedupe_key, duplicate_of, link_url FROM messages "
             "WHERE channel_id = ? AND msg_id IN (" + placeholders + ")",
             [channel_id] + msg_ids,
         )
@@ -465,7 +471,8 @@ class MessageRepo:
                 updated += 1
             self.db.execute(
                 "UPDATE messages SET posted_at = ?, text = ?, html = ?, search_tokens = ?, media_type = ?, "
-                "media_url = ?, thumb_url = ?, duration_seconds = ?, link_url = ?, link_title = ?, link_description = ?, "
+                "media_url = ?, thumb_url = ?, duration_seconds = ?, dedupe_key = ?, duplicate_of = ?, "
+                "link_url = ?, link_title = ?, link_description = ?, "
                 "link_image = ?, views = ?, forwards = ?, replies = ?, reply_to_msg_id = ?, "
                 "forwarded_from = ?, hashtags = ?, mentions = ?, is_pinned = ?, hidden = ?, edited_at = ? "
                 "WHERE id = ?",
@@ -478,6 +485,8 @@ class MessageRepo:
                     item["media_url"],
                     item["thumb_url"],
                     item["duration_seconds"],
+                    item["dedupe_key"],
+                    item["duplicate_of"],
                     item["link_url"],
                     item["link_title"],
                     item["link_description"],
@@ -508,6 +517,8 @@ class MessageRepo:
                 "media_url",
                 "thumb_url",
                 "duration_seconds",
+                "dedupe_key",
+                "duplicate_of",
                 "link_url",
                 "link_title",
                 "link_description",
@@ -542,6 +553,8 @@ class MessageRepo:
                         item["media_url"],
                         item["thumb_url"],
                         item["duration_seconds"],
+                        item["dedupe_key"],
+                        item["duplicate_of"],
                         item["link_url"],
                         item["link_title"],
                         item["link_description"],
@@ -579,6 +592,36 @@ class MessageRepo:
             [channel_id] + list(msg_ids),
         )
         return {int(row["msg_id"]) for row in rows}
+
+    def find_duplicate(
+        self,
+        dedupe_key: str,
+        *,
+        channel_id: int,
+        msg_id: int,
+        cross_channel_only: bool = False,
+        min_chars: int = 1,
+    ) -> dict[str, Any] | None:
+        key = str(dedupe_key or "").strip()
+        if not key:
+            return None
+        clauses = [
+            "dedupe_key = ?",
+            "hidden = 0",
+            "char_length(text) >= ?",
+            "NOT (channel_id = ? AND msg_id = ?)",
+        ]
+        params: list[Any] = [key, max(1, int(min_chars)), int(channel_id), int(msg_id)]
+        if cross_channel_only:
+            clauses.append("channel_id <> ?")
+            params.append(int(channel_id))
+        row = self.db.query_one(
+            "SELECT id, channel_id, posted_at FROM messages WHERE "
+            + " AND ".join(clauses)
+            + " ORDER BY posted_at ASC, id ASC LIMIT 1",
+            params,
+        )
+        return _row(row)
 
     def get(self, message_pk: int) -> dict[str, Any] | None:
         return _row(self.db.query_one("SELECT * FROM messages WHERE id = ?", (message_pk,)))
